@@ -581,17 +581,34 @@ static void framebuffer_text(uint8_t* frame, int x, const char* str) {
   }
 }
 
-// Sends the screen one 128-byte page at a time, so no 1 KB frame is kept. Page 0 is the text row,
-// and column[x] lights the bottom column[x] pixel rows of x (bars never reach page 0).
-static void write_cell_bars(const char* text, const uint8_t* column) {
+// Sends the screen one 128-byte page at a time, so no 1 KB frame is kept. Page 0 is the text row.
+// Bars rise from layout->bar_base_y, and the module brackets (when shown) are a tick on each end of a
+// group plus a solid line under it. A null layout leaves everything below the text row dark.
+static void write_cell_bars(const char* text, const CellBarLayout* layout) {
   for (int page = 0; page < 8; page++) {
     uint8_t buf[128] = {0};
     if (page == 0) {
       framebuffer_text(buf, 0, text);
-    } else if (column != nullptr) {
+    } else if (layout != nullptr) {
       for (int x = 0; x < 128; x++) {
-        const int skip = 64 - column[x] - page * 8;  // unlit rows at the top of this page
-        buf[x] = skip <= 0 ? 0xFF : skip >= 8 ? 0 : (uint8_t)(0xFF << skip);
+        for (int bit = 0; bit < 8; bit++) {
+          const int y = page * 8 + bit;
+          bool on = layout->column[x] != 0 && y <= layout->bar_base_y && y > layout->bar_base_y - layout->column[x];
+          if (layout->brackets) {
+            for (uint8_t k = 0; k < layout->bracket_count && !on; k++) {
+              const CellBarSpan span = layout->bracket[k];
+              if (y == CELL_BAR_TICK_Y) {
+                on = (x == span.x0 || x == span.x1);
+              }
+              if (!on && y == CELL_BAR_LINE_Y) {
+                on = (x >= span.x0 && x <= span.x1);
+              }
+            }
+          }
+          if (on) {
+            buf[x] |= (uint8_t)(1u << bit);
+          }
+        }
       }
     }
     set_ram_pointer(0, page);
@@ -609,15 +626,15 @@ static void print_cell_bars() {
   const bool draw = cell_hold_step(hold, live, datalayer.battery.info.module_grouping,
                                    datalayer.battery.status.cell_voltages_mV, count, millis());
 
-  uint8_t column[128];
+  CellBarLayout layout;
   const CellScale scale = cell_voltage_scale(hold.mv, hold.count);
   char header[22];
-  if (!draw || !layout_cell_bars(hold.grouping, hold.mv, hold.count, column) ||
+  if (!draw || !layout_cell_bars(hold.grouping, hold.mv, hold.count, layout) ||
       !format_cell_header(header, scale.min_mV, scale.max_mV)) {
     write_cell_bars("no cell data", nullptr);
     return;
   }
-  write_cell_bars(header, column);
+  write_cell_bars(header, &layout);
 }
 
 static void print_battery_health() {
