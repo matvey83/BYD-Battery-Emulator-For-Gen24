@@ -431,6 +431,73 @@ TEST(CellBarTests, GapsDroppedWhenTheyWouldNotFit) {
   }
 }
 
+TEST(CellBarTests, BracketsOnlyWhenModulesAreGrouped) {
+  uint16_t mv[128];
+  for (int i = 0; i < 128; i++) {
+    mv[i] = 3912;
+  }
+  mv[0] = 3932;
+  CellBarLayout layout;
+
+  // Unknown 96-brick 3/Y grouping keeps the full 56px column and has no brackets.
+  const auto y96_unknown = tesla_module_grouping(TeslaPackFamily::Model3YClass, 96);
+  ASSERT_FALSE(y96_unknown.known());
+  ASSERT_TRUE(layout_cell_bars(y96_unknown, mv, 96, layout));
+  EXPECT_FALSE(layout.brackets);
+  EXPECT_EQ(layout.bracket_count, 0);
+  EXPECT_EQ(layout.bar_max_px, CELL_BAR_PX);
+  EXPECT_EQ(layout.bar_base_y, CELL_BAR_BASE_Y);
+  // Packed width 96, origin 16. Web scale 3892..3952 mV: high 39.2px, low 22.4px of 56.
+  EXPECT_EQ(layout.column[16], 39);
+  EXPECT_EQ(layout.column[17], 22);
+  mv[1] = 0;
+  ASSERT_TRUE(layout_cell_bars(y96_unknown, mv, 96, layout));
+  EXPECT_FALSE(layout.brackets);
+  EXPECT_EQ(layout.bar_max_px, CELL_BAR_PX);
+  EXPECT_EQ(layout.column[17], CELL_BAR_DOT_PX);
+
+  // Known 23+25+25+23 grouping shrinks bars by 3px and adds a floor bracket per module.
+  mv[1] = 3912;
+  const uint8_t y96_lr_sizes[] = {23, 25, 25, 23};
+  const auto y96 = ModuleGrouping::from_sizes(y96_lr_sizes, 4, 96);
+  ASSERT_TRUE(layout_cell_bars(y96, mv, 96, layout));
+  EXPECT_TRUE(layout.brackets);
+  EXPECT_EQ(layout.bar_max_px, CELL_BAR_GROUPED_PX);
+  EXPECT_EQ(layout.bar_base_y, CELL_BAR_GROUPED_BASE_Y);
+  EXPECT_EQ(layout.bracket_count, 4);
+  EXPECT_EQ(layout.bracket[0].x0, 14);
+  EXPECT_EQ(layout.bracket[0].x1, 36);
+  EXPECT_EQ(layout.bracket[1].x0, 38);
+  EXPECT_EQ(layout.bracket[1].x1, 62);
+  EXPECT_EQ(layout.bracket[2].x0, 64);
+  EXPECT_EQ(layout.bracket[2].x1, 88);
+  EXPECT_EQ(layout.bracket[3].x0, 90);
+  EXPECT_EQ(layout.bracket[3].x1, 112);
+  // Same scale on 53px: high 37.1px, low 21.2px.
+  EXPECT_EQ(layout.column[14], 37);
+  EXPECT_EQ(layout.column[15], 21);
+  mv[1] = 0;
+  ASSERT_TRUE(layout_cell_bars(y96, mv, 96, layout));
+  EXPECT_TRUE(layout.brackets);
+  EXPECT_EQ(layout.column[15], CELL_BAR_DOT_PX);
+
+  // Known grouping whose gaps would not fit keeps the ungrouped layout.
+  for (int i = 0; i < 128; i++) {
+    mv[i] = 3912;
+  }
+  mv[0] = 3932;
+  const uint8_t packed_sizes[] = {64, 64};
+  const auto packed = ModuleGrouping::from_sizes(packed_sizes, 2, 128);
+  ASSERT_TRUE(packed.known());
+  ASSERT_TRUE(layout_cell_bars(packed, mv, 128, layout));
+  EXPECT_FALSE(layout.brackets);
+  EXPECT_EQ(layout.bracket_count, 0);
+  EXPECT_EQ(layout.bar_max_px, CELL_BAR_PX);
+  EXPECT_EQ(layout.bar_base_y, CELL_BAR_BASE_Y);
+  EXPECT_EQ(layout.column[0], 39);
+  EXPECT_EQ(layout.column[1], 22);
+}
+
 TEST(CellBarTests, MissingPackAndThirtyMinuteHold) {
   uint8_t column[128] = {};
   const uint16_t zeros[8] = {};

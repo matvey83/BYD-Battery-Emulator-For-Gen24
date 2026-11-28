@@ -260,8 +260,18 @@ inline void format_health(const HealthInputs& in, HealthRows& rows) {
 // 1px gaps come from ModuleGrouping (the same tables as the web cell monitor),
 // and only when the brick count matches a known layout. If bars plus gaps would
 // exceed 128px, the gaps are dropped and the cells stay packed.
+// When those gaps are drawn, each module also gets a floor bracket: bars stop
+// at y=60, y=61 stays empty, y=62 lights only the group's first and last
+// columns, and y=63 is a solid line across the group's cells. Without grouping
+// the bars still use the full 56px down to y=63.
 static constexpr uint16_t CELL_BAR_PAD_MV = 20;
 static constexpr uint8_t CELL_BAR_PX = 56;
+static constexpr uint8_t CELL_BAR_BRACKET_ROWS = 3;
+static constexpr uint8_t CELL_BAR_GROUPED_PX = CELL_BAR_PX - CELL_BAR_BRACKET_ROWS;
+static constexpr uint8_t CELL_BAR_BASE_Y = 63;
+static constexpr uint8_t CELL_BAR_GROUPED_BASE_Y = CELL_BAR_BASE_Y - CELL_BAR_BRACKET_ROWS;
+static constexpr uint8_t CELL_BAR_TICK_Y = 62;
+static constexpr uint8_t CELL_BAR_LINE_Y = 63;
 static constexpr uint8_t CELL_BAR_DOT_PX = 1;
 static constexpr uint16_t CELL_BAR_MAX_CELLS = 128;
 
@@ -303,8 +313,8 @@ inline CellScale cell_voltage_scale(const uint16_t* mv, uint16_t count) {
   return scale;
 }
 
-// Web: (mV - bottom) * 180 / span + 20 of 200px. Here: bar_px * (span + 9 * above) / (10 * span), rounded.
-inline uint8_t cell_bar_height(uint16_t mv, const CellScale& scale) {
+// Web: (mV - bottom) * 180 / span + 20 of 200px. Here: max_px * (span + 9 * above) / (10 * span), rounded.
+inline uint8_t cell_bar_height(uint16_t mv, const CellScale& scale, uint8_t max_px = CELL_BAR_PX) {
   if (!scale.have || mv == 0) {
     return CELL_BAR_DOT_PX;
   }
@@ -314,13 +324,30 @@ inline uint8_t cell_bar_height(uint16_t mv, const CellScale& scale) {
     above = scale.span_mV;
   }
   const uint32_t den = 10u * scale.span_mV;
-  return (uint8_t)(((uint32_t)CELL_BAR_PX * (scale.span_mV + 9u * above) + den / 2u) / den);
+  return (uint8_t)(((uint32_t)max_px * (scale.span_mV + 9u * above) + den / 2u) / den);
 }
 
-// column[x] is 0 (side padding or a 1px module gap), 1 (missing cell) or 6..56 (bar).
+// column[x] is 0 (side padding or a 1px module gap), 1 (missing cell) or a bar of at least 10% of bar_max_px.
+// Brackets are filled only when 1px module gaps are actually drawn.
+struct CellBarSpan {
+  uint8_t x0;
+  uint8_t x1;
+};
+
+struct CellBarLayout {
+  uint8_t column[128];
+  uint8_t bar_max_px;
+  uint8_t bar_base_y;
+  bool brackets;
+  uint8_t bracket_count;
+  CellBarSpan bracket[ModuleGrouping::MAX_MODULES];
+};
+
 // False when there is no valid cell to scale against.
-inline bool layout_cell_bars(const ModuleGrouping& grouping, const uint16_t* mv, uint16_t count, uint8_t column[128]) {
-  memset(column, 0, 128);
+inline bool layout_cell_bars(const ModuleGrouping& grouping, const uint16_t* mv, uint16_t count, CellBarLayout& out) {
+  memset(&out, 0, sizeof(out));
+  out.bar_max_px = CELL_BAR_PX;
+  out.bar_base_y = CELL_BAR_BASE_Y;
   if (mv == nullptr || count == 0) {
     return false;
   }
@@ -339,20 +366,41 @@ inline bool layout_cell_bars(const ModuleGrouping& grouping, const uint16_t* mv,
       gaps = 0;
     }
   }
+  if (gaps != 0) {
+    out.brackets = true;
+    out.bar_max_px = CELL_BAR_GROUPED_PX;
+    out.bar_base_y = CELL_BAR_GROUPED_BASE_Y;
+  }
 
   uint16_t x = (uint16_t)((128u - (n + gaps)) / 2u);
   uint8_t module_i = 0;
   uint8_t taken = 0;
+  uint8_t span_x0 = (uint8_t)x;
   for (uint16_t i = 0; i < n; i++) {
     if (gaps != 0 && taken == grouping.bricks_in_module[module_i]) {
+      out.bracket[out.bracket_count++] = CellBarSpan{span_x0, (uint8_t)(x - 1)};
       x++;
       module_i++;
       taken = 0;
+      span_x0 = (uint8_t)x;
     }
-    column[x] = mv[i] == 0 ? CELL_BAR_DOT_PX : cell_bar_height(mv[i], scale);
+    out.column[x] = mv[i] == 0 ? CELL_BAR_DOT_PX : cell_bar_height(mv[i], scale, out.bar_max_px);
     x++;
     taken++;
   }
+  if (gaps != 0) {
+    out.bracket[out.bracket_count++] = CellBarSpan{span_x0, (uint8_t)(x - 1)};
+  }
+  return true;
+}
+
+inline bool layout_cell_bars(const ModuleGrouping& grouping, const uint16_t* mv, uint16_t count, uint8_t column[128]) {
+  CellBarLayout layout;
+  if (!layout_cell_bars(grouping, mv, count, layout)) {
+    memset(column, 0, 128);
+    return false;
+  }
+  memcpy(column, layout.column, 128);
   return true;
 }
 
