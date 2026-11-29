@@ -8,7 +8,7 @@
 //
 // On Teslas the smaller modules are at the ends (confirmed). The tables put the
 // smaller end modules first and last. Order does not matter when every module is
-// the same size (SR 4x24, legacy S/X all 6, Palladium 5 equal).
+// the same size (SR 4x24, legacy S/X all 6, Plaid/Palladium 5x22).
 enum class TeslaPackFamily : uint8_t {
   Model3YClass,  // TeslaBattery: Model 3/Y. The 2021+ Model S/X on the same BMS is not supported.
   LegacySX,      // TeslaLegacyBattery: Model S/X 2012-2020
@@ -46,16 +46,17 @@ inline ModuleGrouping tesla_module_grouping(TeslaPackFamily family, uint16_t bri
     return ModuleGrouping();
   }
 
-  // Model3YClass. 2021+ Model S/X (Plaid/Palladium, 110 bricks) is intentionally not
-  // supported yet: the brick count logic cannot report 110 and there is no capture.
-  // 2021+ Palladium packs are 5 modules of equal length (confirmed). This layout is
-  // not claimed for Plaid. So a Model S/X chassis gets no grouping, and the 106/108
-  // tables are for 3/Y LFP.
+  // Model3YClass. 2021+ Model S/X Plaid and Palladium are the same: grouping is
+  // 22/22/22/22/22 (5 modules of 22, 110 bricks), confirmed. Grouping is
+  // intentionally not enabled yet: the brick count logic cannot report 110.
+  // So a Model S/X chassis gets no grouping, and the 106/108 tables are for 3/Y LFP.
   //
   // 96-brick 3/Y: brick count cannot tell Long Range NCA 96s46p (23+25+25+23) from
-  // Standard Range NCA 96s31p (4x24; SR 55 kWh packs are 4x24). Capacity
-  // when new (0x392 mux 1 bits 40-49, 0.1 kWh) is the discriminator: >= 65.0 kWh is
-  // LR, 45.0-60.0 kWh is SR, otherwise (including Mid Range ~62 kWh, missing, or
+  // Standard Range NCA 96s31p (4x24; SR 55 kWh packs are 4x24). Mid Range (~62 kWh)
+  // grouping is 23+25+25+23, the same as Long Range, with smaller modules at the
+  // ends (confirmed), but Mid Range packs still stay ungrouped. Capacity when new
+  // (0x392 mux 1 bits 40-49, 0.1 kWh) is the discriminator: >= 65.0 kWh is LR,
+  // 45.0-60.0 kWh is SR, otherwise (including Mid Range ~62 kWh, missing, or
   // implausible values) the pack stays ungrouped. 0x292 is not used; on some
   // firmware that field is 0 or 0.1 kWh.
   if (sx_chassis) {
