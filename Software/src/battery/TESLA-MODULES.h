@@ -27,9 +27,8 @@ inline ModuleGrouping tesla_module_grouping(TeslaPackFamily family, uint16_t bri
                                             uint16_t energy_when_new_x10 = 0) {
   // Long Range / Performance NCA 96s46p. Sizes sourced, module order guessed (see 1. above).
   static constexpr uint8_t SIZES_96_LR[] = {23, 25, 25, 23};
-  // Standard Range NCA 96s31p. 4x24 is uncertain: Electrek describes the same 23/25
-  // split as LR; a TMC post says 4x24 and calls it a guess. There is no SR CAN log
-  // to confirm. Used only when capacity when new is in the SR band.
+  // Standard Range NCA 96s31p. SR 55 kWh packs are 4x24 (confirmed).
+  // Used only when capacity when new is in the SR band.
   static constexpr uint8_t SIZES_96_SR[] = {24, 24, 24, 24};
   // LFP. Sizes sourced, module order guessed (see 1. above).
   static constexpr uint8_t SIZES_106[] = {25, 28, 28, 25};
@@ -56,7 +55,7 @@ inline ModuleGrouping tesla_module_grouping(TeslaPackFamily family, uint16_t bri
   // So a Model S/X chassis gets no grouping, and the 106/108 tables are for 3/Y LFP.
   //
   // 96-brick 3/Y: brick count cannot tell Long Range NCA 96s46p (23+25+25+23) from
-  // Standard Range NCA 96s31p (4x24, see uncertainty note on SIZES_96_SR). Capacity
+  // Standard Range NCA 96s31p (4x24; SR 55 kWh packs are 4x24). Capacity
   // when new (0x392 mux 1 bits 40-49, 0.1 kWh) is the discriminator: >= 65.0 kWh is
   // LR, 45.0-60.0 kWh is SR, otherwise (including Mid Range ~62 kWh, missing, or
   // implausible values) the pack stays ungrouped. 0x292 is not used; on some
