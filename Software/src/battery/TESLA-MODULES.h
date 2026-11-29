@@ -59,6 +59,7 @@ inline ModuleGrouping tesla_module_grouping(TeslaPackFamily family, uint16_t bri
   // 45.0-60.0 kWh is SR, otherwise (including Mid Range ~62 kWh, missing, or
   // implausible values) the pack stays ungrouped. 0x292 is not used; on some
   // firmware that field is 0 or 0.1 kWh.
+  // TODO: derive module grouping from the part number instead of capacity when new and cell count.
   if (sx_chassis) {
     return ModuleGrouping();
   }
