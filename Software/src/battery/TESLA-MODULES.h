@@ -6,12 +6,9 @@
 // Bricks per module for the Tesla packs. Returns unknown unless the brick count
 // is exactly one of the layouts below, so a partly counted pack gets no grouping.
 //
-// The order of the modules along the brick index is a guess for Long Range,
-// Standard Range, and LFP 106. Only the sizes are sourced (teardowns, logs);
-// the tables put the smaller end modules first and last (symmetric). A real
-// pack may differ, then only the order changes. This does not apply to LFP 108
-// (26/28/28/26, confirmed) or to legacy S/X (all modules are 6, so order does
-// not matter).
+// On Teslas the smaller modules are at the ends (confirmed). The tables put the
+// smaller end modules first and last. Order does not matter when every module is
+// the same size (SR 4x24, legacy S/X all 6, Palladium 5 equal).
 enum class TeslaPackFamily : uint8_t {
   Model3YClass,  // TeslaBattery: Model 3/Y. The 2021+ Model S/X on the same BMS is not supported.
   LegacySX,      // TeslaLegacyBattery: Model S/X 2012-2020
@@ -25,12 +22,12 @@ inline bool tesla_energy_when_new_plausible_x10(uint16_t energy_x10) {
 
 inline ModuleGrouping tesla_module_grouping(TeslaPackFamily family, uint16_t bricks, bool sx_chassis = false,
                                             uint16_t energy_when_new_x10 = 0) {
-  // Long Range / Performance NCA 96s46p. Sizes sourced, module order guessed (see order note above).
+  // Long Range / Performance NCA 96s46p. 23+25+25+23, smaller modules at the ends (confirmed).
   static constexpr uint8_t SIZES_96_LR[] = {23, 25, 25, 23};
   // Standard Range NCA 96s31p. SR 55 kWh packs are 4x24 (confirmed).
   // Used only when capacity when new is in the SR band.
   static constexpr uint8_t SIZES_96_SR[] = {24, 24, 24, 24};
-  // LFP. Sizes sourced, module order guessed (see order note above).
+  // LFP 106. 25+28+28+25, smaller modules at the ends (confirmed).
   static constexpr uint8_t SIZES_106[] = {25, 28, 28, 25};
   // LFP 108. 26/28/28/26, confirmed.
   static constexpr uint8_t SIZES_108[] = {26, 28, 28, 26};
