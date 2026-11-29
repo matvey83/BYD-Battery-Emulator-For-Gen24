@@ -33,16 +33,14 @@ inline ModuleGrouping tesla_module_grouping(TeslaPackFamily family, uint16_t bri
   // LFP 108. 26/28/28/26, confirmed.
   static constexpr uint8_t SIZES_108[] = {26, 28, 28, 26};
   // Legacy S/X 96 bricks is 16 modules of 6, confirmed. Order does not matter (all 6).
-  static constexpr uint8_t SIZES_LEGACY_96[] = {6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6};
   // Legacy S/X 84 bricks is 14 modules of 6, confirmed. Order does not matter.
-  static constexpr uint8_t SIZES_LEGACY_84[] = {6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6};
 
   if (family == TeslaPackFamily::LegacySX) {
     if (bricks == 96) {
-      return ModuleGrouping::from_sizes(SIZES_LEGACY_96, sizeof(SIZES_LEGACY_96), bricks);
+      return ModuleGrouping::from_equal(16, 6, bricks);
     }
     if (bricks == 84) {
-      return ModuleGrouping::from_sizes(SIZES_LEGACY_84, sizeof(SIZES_LEGACY_84), bricks);
+      return ModuleGrouping::from_equal(14, 6, bricks);
     }
     return ModuleGrouping();
   }

@@ -150,6 +150,26 @@ TEST(ModuleGroupingTest, FromSizesStaysUnknownUnlessItAddsUpExactly) {
       ModuleGrouping::from_sizes(too_many, ModuleGrouping::MAX_MODULES + 1, ModuleGrouping::MAX_MODULES + 1).known());
 }
 
+TEST(ModuleGroupingTest, FromEqualKeepsMatchingRepeatingSizes) {
+  ModuleGrouping g16 = ModuleGrouping::from_equal(16, 6, 96);
+  ASSERT_TRUE(g16.known());
+  EXPECT_EQ(Sizes(g16), std::vector<uint8_t>(16, 6));
+  EXPECT_EQ(g16.brick_total(), 96);
+
+  ModuleGrouping g14 = ModuleGrouping::from_equal(14, 6, 84);
+  ASSERT_TRUE(g14.known());
+  EXPECT_EQ(Sizes(g14), std::vector<uint8_t>(14, 6));
+  EXPECT_EQ(g14.brick_total(), 84);
+}
+
+TEST(ModuleGroupingTest, FromEqualStaysUnknownUnlessItAddsUpExactly) {
+  EXPECT_FALSE(ModuleGrouping::from_equal(16, 6, 84).known());
+  EXPECT_FALSE(ModuleGrouping::from_equal(14, 6, 96).known());
+  EXPECT_FALSE(ModuleGrouping::from_equal(0, 6, 0).known());
+  EXPECT_FALSE(ModuleGrouping::from_equal(4, 0, 0).known());
+  EXPECT_FALSE(ModuleGrouping::from_equal(ModuleGrouping::MAX_MODULES + 1, 1, ModuleGrouping::MAX_MODULES + 1).known());
+}
+
 // ---- The Tesla layout tables ----
 
 TEST(TeslaModuleGroupingTest, EveryLayoutAddsUpAndHasItsBoundaries) {
