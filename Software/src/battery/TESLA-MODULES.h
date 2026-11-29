@@ -22,7 +22,8 @@ inline bool tesla_energy_when_new_plausible_x10(uint16_t energy_x10) {
 
 inline ModuleGrouping tesla_module_grouping(TeslaPackFamily family, uint16_t bricks, bool sx_chassis = false,
                                             uint16_t energy_when_new_x10 = 0) {
-  // Long Range / Performance NCA 96s46p. 23+25+25+23, smaller modules at the ends (confirmed).
+  // Long Range / Performance NCA 96s46p, and Mid Range (~62 kWh). 23+25+25+23,
+  // smaller modules at the ends (confirmed).
   static constexpr uint8_t SIZES_96_LR[] = {23, 25, 25, 23};
   // Standard Range NCA 96s31p. SR 55 kWh packs are 4x24 (confirmed).
   // Used only when capacity when new is in the SR band.
@@ -54,11 +55,11 @@ inline ModuleGrouping tesla_module_grouping(TeslaPackFamily family, uint16_t bri
   // 96-brick 3/Y: brick count cannot tell Long Range NCA 96s46p (23+25+25+23) from
   // Standard Range NCA 96s31p (4x24; SR 55 kWh packs are 4x24). Mid Range (~62 kWh)
   // grouping is 23+25+25+23, the same as Long Range, with smaller modules at the
-  // ends (confirmed), but Mid Range packs still stay ungrouped. Capacity when new
-  // (0x392 mux 1 bits 40-49, 0.1 kWh) is the discriminator: >= 65.0 kWh is LR,
-  // 45.0-60.0 kWh is SR, otherwise (including Mid Range ~62 kWh, missing, or
-  // implausible values) the pack stays ungrouped. 0x292 is not used; on some
-  // firmware that field is 0 or 0.1 kWh.
+  // ends (confirmed). Capacity when new (0x392 mux 1 bits 40-49, 0.1 kWh) is the
+  // discriminator: 45.0-60.0 kWh is SR, 60.1 kWh and up (through the plausible
+  // max 100.0 kWh) is the 23+25+25+23 layout (Mid Range ~62 and Long Range >=65).
+  // Below 45.0 kWh that is still plausible, and implausible or missing values,
+  // stay ungrouped. 0x292 is not used; on some firmware that field is 0 or 0.1 kWh.
   // TODO: derive module grouping from the part number instead of capacity when new and cell count.
   if (sx_chassis) {
     return ModuleGrouping();
@@ -68,11 +69,11 @@ inline ModuleGrouping tesla_module_grouping(TeslaPackFamily family, uint16_t bri
       if (!tesla_energy_when_new_plausible_x10(energy_when_new_x10)) {
         return ModuleGrouping();
       }
-      if (energy_when_new_x10 >= 650) {
-        return ModuleGrouping::from_sizes(SIZES_96_LR, sizeof(SIZES_96_LR), bricks);
-      }
       if (energy_when_new_x10 >= 450 && energy_when_new_x10 <= 600) {
         return ModuleGrouping::from_sizes(SIZES_96_SR, sizeof(SIZES_96_SR), bricks);
+      }
+      if (energy_when_new_x10 >= 601) {
+        return ModuleGrouping::from_sizes(SIZES_96_LR, sizeof(SIZES_96_LR), bricks);
       }
       return ModuleGrouping();
     case 106:

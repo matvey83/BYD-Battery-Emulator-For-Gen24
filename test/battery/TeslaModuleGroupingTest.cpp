@@ -187,16 +187,16 @@ TEST(TeslaModuleGroupingTest, ModuleBoundaries) {
 TEST(TeslaModuleGroupingTest, Model3Y96StaysUnknownWithoutAPlausibleCapacity) {
   // Brick count alone cannot tell Long Range 96s46p (23+25+25+23) from Standard Range 96s31p (4x24).
   EXPECT_FALSE(tesla_module_grouping(TeslaPackFamily::Model3YClass, 96).known());
-  for (uint16_t energy_x10 : {0, 1, 199, 620, 601, 649, 1001, 1023}) {
+  // Implausible, or plausible but below the 45.0 kWh SR band, stay ungrouped.
+  for (uint16_t energy_x10 : {0, 1, 199, 200, 449, 1001, 1023}) {
     SCOPED_TRACE(energy_x10);
     EXPECT_FALSE(tesla_module_grouping(TeslaPackFamily::Model3YClass, 96, false, energy_x10).known());
   }
-  // Mid Range ~62 kWh is plausible but in the gap between SR and LR.
-  EXPECT_FALSE(tesla_module_grouping(TeslaPackFamily::Model3YClass, 96, false, 620).known());
 }
 
-TEST(TeslaModuleGroupingTest, Model3Y96LongRangeFromCapacityWhenNew) {
-  for (uint16_t energy_x10 : {650, 750, 821, 1000}) {
+TEST(TeslaModuleGroupingTest, Model3Y96LongOrMidRangeFromCapacityWhenNew) {
+  // 60.1 kWh and up uses 23+25+25+23: Mid Range ~62 and Long Range >=65. 60.0 is SR.
+  for (uint16_t energy_x10 : {601, 620, 649, 650, 750, 821, 1000}) {
     SCOPED_TRACE(energy_x10);
     ModuleGrouping g = tesla_module_grouping(TeslaPackFamily::Model3YClass, 96, false, energy_x10);
     ASSERT_TRUE(g.known());
@@ -293,12 +293,18 @@ TEST_F(TeslaModuleGroupingBatteryTest, Pack96StandardRangeFromCapacityWhenNew) {
   EXPECT_EQ(Sizes(grouping()), (std::vector<uint8_t>{24, 24, 24, 24}));
 }
 
-TEST_F(TeslaModuleGroupingBatteryTest, Pack96MidRangeAndImplausibleStayUnknown) {
+TEST_F(TeslaModuleGroupingBatteryTest, Pack96MidRangeFromCapacityWhenNew) {
   TeslaBattery pack;
   pack.setup();
   ScanFullFrames(&pack, 31);
   pack.handle_incoming_can_frame(EnergyWhenNewFrame(620));  // Mid Range ~62 kWh
-  EXPECT_FALSE(grouping().known());
+  EXPECT_EQ(Sizes(grouping()), (std::vector<uint8_t>{23, 25, 25, 23}));
+}
+
+TEST_F(TeslaModuleGroupingBatteryTest, Pack96ImplausibleStayUnknown) {
+  TeslaBattery pack;
+  pack.setup();
+  ScanFullFrames(&pack, 31);
   for (uint16_t energy_x10 : {0, 1, 1023}) {
     SCOPED_TRACE(energy_x10);
     pack.handle_incoming_can_frame(EnergyWhenNewFrame(energy_x10));
