@@ -22,6 +22,7 @@
 #include "esp_err.h"
 #include "esp_log.h"
 #include "esp_system.h"
+#include "esp_task_wdt.h"
 #include "freertos/FreeRTOS.h"
 
 #define I2C_MASTER_FREQ_HZ 400000  // 400 kHz; reliable for SSD1306 and SSD1309
@@ -295,6 +296,8 @@ void init_display() {
     if (attempt > 0) {
       delay(100);
     }
+    // The retries can outlast the connectivity task's 5 s watchdog when no panel answers.
+    esp_task_wdt_reset();
     const esp_err_t err_3c = i2c_master_probe(bus_handle, SSD130X_I2C_ADDR_PRIMARY, 100);
     const bool ack_3c = err_3c == ESP_OK;
     oled_log_err("probe-0x3C", err_3c);
@@ -837,11 +840,13 @@ void update_display() {
   lastUpdateMillis = currentMillis;
 
   // Turn the panel on once, after the first page is drawn.
+  // Retried on the next update if the write fails, so one missed write cannot leave the panel off.
   static bool turned_on = false;
   if (!turned_on) {
-    turned_on = true;
     const uint8_t display_on[] = {0x80, SSD130X_DISPLAY_ON};
-    oled_log_err("display-on", i2c_write(display_on, sizeof(display_on)));
+    const esp_err_t display_on_err = i2c_write(display_on, sizeof(display_on));
+    oled_log_err("display-on", display_on_err);
+    turned_on = display_on_err == ESP_OK;
   }
 }
 
