@@ -251,7 +251,7 @@ void init_display() {
   OLED_LOG("reset=%s(%d) board=%s", oled_reset_name(reset), (int)reset, esp32hal->name());
   oled_log_saved_option();
   // tx_ms is the value passed to i2c_master_transmit (parameter xfer_timeout_ms).
-  OLED_LOG("cfg sda=%d scl=%d clk_hz=%lu tx_ms=%d probe_ms=100 retries=none mode=status-pages", (int)display_sda,
+  OLED_LOG("cfg sda=%d scl=%d clk_hz=%lu tx_ms=%d probe_ms=100 retries=20x100ms mode=status-pages", (int)display_sda,
            (int)display_scl, (unsigned long)I2C_MASTER_FREQ_HZ, 1000 / portTICK_PERIOD_MS);
   OLED_LOG("driver=SSD1306/SSD1309-shared type-id=unavailable panel-reset-gpio=none");
 
@@ -289,19 +289,26 @@ void init_display() {
   }
 
   // Common OLED addresses: 0x3C default, 0x3D if the address jumper is set.
-  const esp_err_t err_3c = i2c_master_probe(bus_handle, SSD130X_I2C_ADDR_PRIMARY, 100);
-  const bool ack_3c = err_3c == ESP_OK;
-  oled_log_err("probe-0x3C", err_3c);
+  // After power-on the panel can miss the first probe, so retry for up to ~2 s.
+  uint16_t addr = 0;
+  for (int attempt = 0; addr == 0 && attempt < 20; attempt++) {
+    if (attempt > 0) {
+      delay(100);
+    }
+    const esp_err_t err_3c = i2c_master_probe(bus_handle, SSD130X_I2C_ADDR_PRIMARY, 100);
+    const bool ack_3c = err_3c == ESP_OK;
+    oled_log_err("probe-0x3C", err_3c);
 
-  bool ack_3d = false;
-  if (ack_3c) {
-    OLED_LOG("probe-0x3D=skipped reason=primary-acked");
-  } else {
-    const esp_err_t err_3d = i2c_master_probe(bus_handle, SSD130X_I2C_ADDR_ALTERNATE, 100);
-    ack_3d = err_3d == ESP_OK;
-    oled_log_err("probe-0x3D", err_3d);
+    bool ack_3d = false;
+    if (ack_3c) {
+      OLED_LOG("probe-0x3D=skipped reason=primary-acked");
+    } else {
+      const esp_err_t err_3d = i2c_master_probe(bus_handle, SSD130X_I2C_ADDR_ALTERNATE, 100);
+      ack_3d = err_3d == ESP_OK;
+      oled_log_err("probe-0x3D", err_3d);
+    }
+    addr = ssd130x_select_i2c_address(ack_3c, ack_3d);
   }
-  const uint16_t addr = ssd130x_select_i2c_address(ack_3c, ack_3d);
   if (addr == 0) {
     OLED_LOG("address=none result=err");
     return;
@@ -322,7 +329,8 @@ void init_display() {
   }
 
   // Init sequence shared by 128x64 SSD1306 and SSD1309 panels.
-  // One transfer: display-off, setup, display-on. Per-command ACK is not exposed.
+  // One transfer: display-off, then setup. The panel stays off until RAM is cleared.
+  // Per-command ACK is not exposed.
   uint8_t buf[sizeof(SSD130X_INIT_SEQUENCE) * 2];
   for (size_t i = 0; i < sizeof(SSD130X_INIT_SEQUENCE); i++) {
     buf[i * 2] = 0x80;  // Control byte for command
@@ -330,7 +338,7 @@ void init_display() {
   }
   esp_err_t init_err = i2c_write(buf, sizeof(buf));
   oled_log_err("init-cmd", init_err);
-  OLED_LOG("init-cmd bytes=%u off-then-on per-cmd-ack=unavailable", (unsigned)sizeof(buf));
+  OLED_LOG("init-cmd bytes=%u display-off per-cmd-ack=unavailable", (unsigned)sizeof(buf));
   if (init_err != ESP_OK) {
     return;
   }
@@ -338,6 +346,7 @@ void init_display() {
   oled_trace_begin();
   clear();
   oled_trace_end("blank-clear");
+  // Left off until update_display() has drawn the first page, after Wi-Fi has started.
   display_initialized = true;
   OLED_LOG("init-done initialized=1");
 
@@ -807,7 +816,7 @@ void update_display() {
   static bool have_painted = false;
   const bool page_changed = have_painted && painted != mode;
   const uint32_t period_ms = mode == DisplayMode::Status ? 500 : 1000;
-  if (!page_changed && (uint32_t)(currentMillis - lastUpdateMillis) < period_ms) {
+  if (have_painted && !page_changed && (uint32_t)(currentMillis - lastUpdateMillis) < period_ms) {
     return;
   }
 
@@ -818,12 +827,6 @@ void update_display() {
   painted = mode;
   have_painted = true;
 
-  static bool first_paint = true;
-  if (first_paint) {
-    OLED_LOG("first-paint begin path=status-pages");
-    oled_trace_begin();
-  }
-
   if (mode == DisplayMode::Health) {
     print_battery_health();
   } else if (mode == DisplayMode::CellBars) {
@@ -832,9 +835,13 @@ void update_display() {
     print_status_pages();
   }
   lastUpdateMillis = currentMillis;
-  if (first_paint) {
-    first_paint = false;
-    oled_trace_end("first-paint");
+
+  // Turn the panel on once, after the first page is drawn.
+  static bool turned_on = false;
+  if (!turned_on) {
+    turned_on = true;
+    const uint8_t display_on[] = {0x80, SSD130X_DISPLAY_ON};
+    oled_log_err("display-on", i2c_write(display_on, sizeof(display_on)));
   }
 }
 
