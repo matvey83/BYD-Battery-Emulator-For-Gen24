@@ -8,9 +8,9 @@
 //
 // On Teslas the smaller modules are at the ends (confirmed). The tables put the
 // smaller end modules first and last. Order does not matter when every module is
-// the same size (SR 4x24, legacy S/X all 6).
+// the same size (SR 4x24, legacy S/X all 6, Plaid/Palladium 5x22).
 enum class TeslaPackFamily : uint8_t {
-  Model3YClass,  // TeslaBattery: Model 3/Y. The 2021+ Model S/X on the same BMS is not supported.
+  Model3YClass,  // TeslaBattery: Model 3/Y, and the 2021+ Model S/X (Plaid/Palladium) on the same BMS.
   LegacySX,      // TeslaLegacyBattery: Model S/X 2012-2020
 };
 
@@ -46,9 +46,8 @@ inline ModuleGrouping tesla_module_grouping(TeslaPackFamily family, uint16_t bri
   }
 
   // Model3YClass. 2021+ Model S/X Plaid and Palladium packs are 5 modules of 22 bricks
-  // (110 total). They are not grouped yet: the 0x401 cell voltage decode cannot report
-  // 110 bricks, it would need a 2-cell frame type that is not confirmed.
-  // So a Model S/X chassis gets no grouping, and the 106/108 tables are for 3/Y LFP.
+  // (110 total), grouped only on a Model S/X chassis; the 96/106/108 tables are for
+  // 3/Y. Not yet tested on a real pack (see the 0x401 decode in TESLA-BATTERY.cpp).
   //
   // 96-brick 3/Y: brick count cannot tell Long Range NCA 96s46p (23+25+25+23) from
   // Standard Range NCA 96s31p (4x24; SR 55 kWh packs are 4x24). Mid Range (~62 kWh)
@@ -59,6 +58,9 @@ inline ModuleGrouping tesla_module_grouping(TeslaPackFamily family, uint16_t bri
   // Below 45.0 kWh that is still plausible, and implausible or missing values,
   // stay ungrouped. 0x292 is not used; on some firmware that field is 0 or 0.1 kWh.
   if (sx_chassis) {
+    if (bricks == 110) {
+      return ModuleGrouping::from_equal(5, 22, bricks);
+    }
     return ModuleGrouping();
   }
   switch (bricks) {
