@@ -3,7 +3,6 @@
 #include "../../battery/BATTERIES.h"
 #include "../../datalayer/datalayer.h"
 #include "../../lib/ESP32Async-ESPAsyncWebServer/src/ESPAsyncWebServer.h"
-#include "cellmonitor_js.h"
 #include "index_html.h"
 
 namespace {
@@ -88,7 +87,6 @@ const char page_head[] = INDEX_HTML_SUBPAGE_STYLE
 .lv{color:red}
 #graph{display:flex;align-items:flex-end;height:200px;border:1px solid #ccc;cursor:pointer;touch-action:pan-y}
 .bar{flex:1;border:1px solid #fff}
-.gap{flex:1;border:1px solid transparent}
 .row{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px;margin:10px 0}
 #val,.lgd{font-weight:700}
 .lgd{padding:2px 8px;border:1px solid transparent;border-radius:4px}
@@ -145,21 +143,24 @@ const char panel[] =
 // each module is a .mod column: the bars, a bracket, an M# label, and the module's max-min
 // imbalance in mV (yellow above 10 mV, red above 30 mV, otherwise the normal label colour). A
 // fixed 10px gap sits between groups. Without a grouping the graph is drawn as before, one flex
-// row of bars, so #graph.grouped is applied only on this path. B still holds the bars by cell
-// number. The pointer uses cellAtGrouped for the fixed gaps, and the ungrouped path still uses
-// columns + cellAt. The pure helpers (modules, imbalance, thresholds, pointer lookup) are in
-// cellmonitor_js.h, where the unit tests can run them.
+// row of bars, so #graph.grouped is applied only on this path. B holds the bars by cell number.
+// The pointer uses cellAtGrouped for the fixed gaps, which returns -1 over a gap or outside the graph.
 //
 // H(cell, selected) holds both colour schemes, so the bars take their initial colour from it too. A
 // selected bar turns white whatever its colour: the lighter cyan a balancing bar used to get was
 // next to invisible on the two pixel wide bars of a phone.
 const char page_script[] = R"html(<script>
 const g=i=>document.getElementById(i),G=g('graph'),V=g('val'),C=g('cells'),T=g('volt'),Y=g('lgd'),P=G.parentNode;
-let d=[],b=[],B=[],Q=[],p=-1,t,M;
+let d=[],b=[],B=[],p=-1,t,M;
+const modulesRow=m=>m?'<br>Modules: '+m.length:'',
+moduleGroups=(n,m)=>{if(!m||m.length<2||m.reduce((a,x)=>a+x)!=n)return null;const g=[];let i=0;for(let k=0;k<m.length;k++){g.push({i0:i,i1:i+m[k],size:m[k],label:'M'+(k+1)});i+=m[k]}return g},
+moduleImbalance=(d,g)=>Math.max(...d.slice(g.i0,g.i1))-Math.min(...d.slice(g.i0,g.i1)),
+imbalanceClass=v=>v>30?'red':v>10?'yellow':'',
+cellAtGrouped=(n,m,width,x)=>{if(!(x>=0&&x<width))return -1;const g=moduleGroups(n,m),inner=width-10*(g.length-1);if(inner<=0)return -1;const unit=inner/n;let acc=0,cell=0;for(let i=0;i<g.length;i++){if(i){if(x<acc+10)return -1;acc+=10}const w=unit*g[i].size;if(x<acc+w)return cell+Math.min(g[i].size-1,Math.max(0,(x-acc)/unit|0));acc+=w;cell+=g[i].size}return -1};
 const H=(j,o,z=b[j])=>{B[j].style.background=o?'#fff':z?'#0ff':'blue';C.children[j].style.background=o?z?'#066':'blue':''},
 S=i=>{if(p in d)H(p,0);H(p=i,1);V.textContent='Cell '+(i+1)+': '+d[i]+' mV'+(b[i]?' (balancing)':'')},
 draw=j=>{
-d=j.d;b=j.b;M=j.m;B=[];Q=[];G.textContent=C.textContent='';
+d=j.d;b=j.b;M=j.m;B=[];G.textContent=C.textContent='';
 const k=b.some(x=>x);
 Y.textContent=k?(j.p?'Pending':'Balancing'):j.a?'Balancing is active now!':'';
 Y.style.background=k?'#0ff':'#f90';Y.hidden=!Y.textContent;
@@ -181,7 +182,6 @@ if(mV==mn||mV==mx){e.style.borderColor='red';r.style.borderColor='red'}
 parent.appendChild(r);B[i]=r;C.appendChild(e);H(i,0)};
 const groups=moduleGroups(d.length,M);
 if(!groups){
-Q=columns(d.length,M);
 d.forEach((_,i)=>addBar(G,i));
 }else{
 G.classList.add('grouped');
@@ -206,8 +206,8 @@ fetch(U,{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>
 .then(()=>{P.style.opacity=w>5000?'':.5;clearTimeout(t);t=setTimeout(tick,w)})};
 G.onpointerdown=G.onpointermove=v=>{
 const r=G.getBoundingClientRect(),x=v.clientX-r.left-G.clientLeft+G.scrollLeft;
-const i=G.classList.contains('grouped')?cellAtGrouped(d.length,M,G.scrollWidth,x,MODULE_GAP_PX):cellAt(Q,(v.clientX-r.left-G.clientLeft)/G.scrollWidth);
-i>=0&&S(i)};
+const i=G.classList.contains('grouped')?cellAtGrouped(d.length,M,G.scrollWidth,x):(v.clientX-r.left-G.clientLeft)/G.scrollWidth*d.length|0;
+i in d&&S(i)};
 document.addEventListener('visibilitychange',tick);
 draw(J);t=setTimeout(tick,20000)
 </script>)html";
@@ -244,9 +244,6 @@ String cellmonitor_processor(const String& var, unsigned selected) {
   append_cell_json(content, pack);
   content += ";</script>";
 
-  content += "<script>";
-  content += cellmonitor_logic_js;
-  content += "</script>";
   content += page_script;
   return content;
 }
