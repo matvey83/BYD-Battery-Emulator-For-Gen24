@@ -81,6 +81,9 @@ TEST(TeslaModuleGroupingTest, Layouts) {
       {106, false, 821, {25, 28, 28, 25}},
       {108, false, 0, {26, 28, 28, 26}},
       {108, true, 0, {}},
+      {110, true, 0, Sizes(5, 22)},
+      {110, false, 0, {}},
+      {110, false, 821, {}},
   };
   for (const Case& c : cases) {
     SCOPED_TRACE(testing::Message() << c.bricks << " bricks, " << c.energy_x10 << " x0.1 kWh, sx " << c.sx_chassis);
@@ -94,5 +97,6 @@ TEST(TeslaModuleGroupingTest, OnlyTheExpectedCountsAreKnown) {
   for (unsigned bricks = 0; bricks <= 255; bricks++) {
     SCOPED_TRACE(bricks);
     EXPECT_EQ(tesla_module_grouping(bricks, false, 821).known(), bricks == 96 || bricks == 106 || bricks == 108);
+    EXPECT_EQ(tesla_module_grouping(bricks, true, 821).known(), bricks == 110);
   }
 }

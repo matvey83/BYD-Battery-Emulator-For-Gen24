@@ -19,6 +19,9 @@ inline ModuleGrouping tesla_module_grouping(uint16_t bricks, bool sx_chassis = f
   static constexpr uint8_t SIZES_108[] = {26, 28, 28, 26};
 
   if (sx_chassis) {
+    if (bricks == 110) {
+      return ModuleGrouping::from_equal(5, 22, bricks);
+    }
     return ModuleGrouping();
   }
   switch (bricks) {
