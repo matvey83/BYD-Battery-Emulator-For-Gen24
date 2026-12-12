@@ -98,17 +98,29 @@ Approved mockups: `/workspace/oled-mock/pages6.png` (renderer `render4.py`) and 
 
 ### 7. Safety: protect battery from over/under-discharge when no inverter is detected (upstream draft PR)
 
-- Why: an inverter that doesn't talk to the emulator (e.g. an off-grid/V2L inverter charging a car from a Tesla pack) gets no cell limits, so the pack can be over-discharged or overcharged.
+- Why: an inverter that doesn't talk to the emulator (e.g. an off-grid/V2L inverter charging a car from a Tesla pack) gets no limits, so the pack can be over-discharged, overcharged or overheated.
 - Generic for all batteries and inverter types, always on, no setting, per battery.
-  1. Boot: contactors close as today. No new checks for the first 60 s (new constant, e.g. `NO_INVERTER_SAFETY_GRACE_MS 60000`, use `millis64()`).
-  2. After the grace period, no inverter detected, and the lowest cell <= `min_cell_voltage_mV` or the highest cell >= `max_cell_voltage_mV` for ~5 s: open the contactors and raise a new event.
-  3. After the grace period, no inverter detected, and no valid cell data (battery CAN not alive, or min/max cell mV is 0): open the contactors. TODO: maybe also apply this when an inverter is present.
-  4. Hold them open while no inverter is detected (no cycling on voltage rebound).
-  5. Clear the hold only when an inverter is detected AND every cell is within min - `CELL_CRITICAL_MV` to max + `CELL_CRITICAL_MV`.
-  6. Discharge only: no inverter detected and charge current above ~2 A for ~3 s (no boot grace): open the contactors, raise an event, latch until reboot or an inverter is detected. Precharge/start-up current is discharge, so it won't trip.
-  7. With an inverter detected, behavior is unchanged.
-- Inverter detection: all 22 CAN protocols set `CAN_inverter_still_alive` (use the existing `inverter_detected` logic in `safety.cpp`); BYD-MODBUS, KOSTAL-RS485 and PYLON-LV-RS485 each have a missing event. Build one shared "inverter alive" helper; no inverter selected = not detected. Act through the existing contactor-closing permission in `comm_contactorcontrol.cpp`.
-- Unit tests for the grace period, the debounced trip, the charge-current trip, no cell data, the hold, the clear, and no change with an inverter present.
+- Grace period: new constant `NO_INVERTER_SAFETY_GRACE_MS 60000` (use `millis64()`). Contactors close at boot as today; the checks marked "after grace" start after it.
+- Debounce: ~5 s unless noted. Opening goes through the existing contactor-closing permission in `comm_contactorcontrol.cpp`. Raise an event for each trip (one new event, or one per cause, implementer's choice).
+
+#### 7a. Checks that run always (inverter detected or not)
+
+1. Over-temperature hysteresis: keep the existing open at max temperature > 50.0 C (`BATTERY_MAXTEMPERATURE`, `EVENT_BATTERY_OVERHEAT` -> FAULT), but only clear it once the max temperature drops to 45.0 C (new constant). Not latched.
+2. No valid temperature data after grace: open the contactors. "Valid" = the battery has reported a real temperature (e.g. Tesla's `temperature_seen` after the first 0x332 frame; today it reports 0.0 C until then).
+3. Frozen temperature data: no temperature update for a few seconds (e.g. 10 s) counts as no valid data.
+
+#### 7b. Checks that run only when no inverter is detected
+
+"No inverter detected" includes no inverter selected and a selected inverter that's missing. With an inverter detected, these do nothing.
+
+1. Cell voltage limits, after grace: lowest cell <= `min_cell_voltage_mV` or highest cell >= `max_cell_voltage_mV` for ~5 s: open the contactors.
+2. No valid cell data, after grace (battery CAN not alive, or min/max cell mV is 0): open. TODO: maybe also apply this when an inverter is present.
+3. Discharge only, no grace: charge current above ~2 A for ~3 s: open. Precharge/start-up current is discharge, so it won't trip.
+4. BMS says stop, after grace: the battery's allowed discharge power (`max_discharge_power_W`) is 0 for ~5 s: open. Nobody else obeys the BMS limits without an inverter; this catches the pack's own temperature derating and other stop reasons.
+5. Hold for 1-4: stay open while no inverter is detected (no cycling on voltage rebound). Clear only when an inverter is detected AND every cell is within min - `CELL_CRITICAL_MV` to max + `CELL_CRITICAL_MV`, or on reboot.
+
+- Inverter detection: all 22 CAN protocols set `CAN_inverter_still_alive` (use the existing `inverter_detected` logic in `safety.cpp`); BYD-MODBUS, KOSTAL-RS485 and PYLON-LV-RS485 each have a missing event. Build one shared "inverter alive" helper; no inverter selected = not detected.
+- Unit tests for every check above, the grace period, the hysteresis, the hold and its clear, and no change in 7b with an inverter present.
 
 ### 8. Heartbeat output for a fail-safe contactor-supply relay
 
