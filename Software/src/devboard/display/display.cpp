@@ -581,20 +581,41 @@ static void framebuffer_text(uint8_t* frame, int x, const char* str) {
   }
 }
 
-static void framebuffer_pixel(uint8_t* frame, int x, int y) {
-  frame[(y / 8) * 128 + x] |= (uint8_t)(1u << (y % 8));
-}
-
-static void framebuffer_column(uint8_t* frame, int x, uint8_t height, int base_y) {
-  for (uint8_t i = 0; i < height; i++) {
-    framebuffer_pixel(frame, x, base_y - i);
+// buf is one 128-byte page, 8 pixel rows. Pixels on other pages are left out.
+static void framebuffer_pixel(uint8_t* buf, int page, int x, int y) {
+  if (y / 8 == page) {
+    buf[x] |= (uint8_t)(1u << (y % 8));
   }
 }
 
-static void write_framebuffer(const uint8_t* frame) {
+static void framebuffer_column(uint8_t* buf, int page, int x, uint8_t height, int base_y) {
+  for (uint8_t i = 0; i < height; i++) {
+    framebuffer_pixel(buf, page, x, base_y - i);
+  }
+}
+
+// Sends the screen one 128-byte page at a time, so no 1 KB frame is kept. Page 0 is the text row,
+// and the bars and brackets never reach it.
+static void write_cell_bars(const char* text, const CellBarLayout* layout) {
   for (int page = 0; page < 8; page++) {
+    uint8_t buf[128] = {0};
+    if (page == 0) {
+      framebuffer_text(buf, 0, text);
+    } else if (layout != nullptr) {
+      for (int x = 0; x < 128; x++) {
+        framebuffer_column(buf, page, x, layout->column[x], layout->bar_base_y);
+      }
+      for (uint8_t i = 0; i < layout->bracket_count; i++) {
+        const CellBarSpan span = layout->bracket[i];
+        framebuffer_pixel(buf, page, span.x0, CELL_BAR_TICK_Y);
+        framebuffer_pixel(buf, page, span.x1, CELL_BAR_TICK_Y);
+        for (int x = span.x0; x <= span.x1; x++) {
+          framebuffer_pixel(buf, page, x, CELL_BAR_LINE_Y);
+        }
+      }
+    }
     set_ram_pointer(0, page);
-    i2c_data(frame + page * 128, 128);
+    i2c_data(buf, sizeof(buf));
   }
 }
 
@@ -608,34 +629,15 @@ static void print_cell_bars() {
   const bool draw = cell_hold_step(hold, live, datalayer.battery.info.module_grouping,
                                    datalayer.battery.status.cell_voltages_mV, count, millis());
 
-  // Static: the connectivity task stack is 4 KB, and a full frame is 1 KB.
-  static uint8_t frame[1024];
-  memset(frame, 0, sizeof frame);
   CellBarLayout layout;
   const CellScale scale = cell_voltage_scale(hold.mv, hold.count);
   char header[22];
   if (!draw || !layout_cell_bars(hold.grouping, hold.mv, hold.count, layout) ||
       !format_cell_header(header, scale.min_mV, scale.max_mV)) {
-    framebuffer_text(frame, 0, "no cell data");
-    write_framebuffer(frame);
+    write_cell_bars("no cell data", nullptr);
     return;
   }
-
-  framebuffer_text(frame, 0, header);
-  for (int x = 0; x < 128; x++) {
-    if (layout.column[x] != 0) {
-      framebuffer_column(frame, x, layout.column[x], layout.bar_base_y);
-    }
-  }
-  for (uint8_t i = 0; i < layout.bracket_count; i++) {
-    const CellBarSpan span = layout.bracket[i];
-    framebuffer_pixel(frame, span.x0, CELL_BAR_TICK_Y);
-    framebuffer_pixel(frame, span.x1, CELL_BAR_TICK_Y);
-    for (int x = span.x0; x <= span.x1; x++) {
-      framebuffer_pixel(frame, x, CELL_BAR_LINE_Y);
-    }
-  }
-  write_framebuffer(frame);
+  write_cell_bars(header, &layout);
 }
 
 static void print_battery_health() {
