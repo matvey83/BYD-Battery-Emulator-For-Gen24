@@ -103,7 +103,9 @@ Approved mockups: `/workspace/oled-mock/pages6.png` (renderer `render4.py`) and 
 - Grace period: new constant `NO_INVERTER_SAFETY_GRACE_MS 60000` (use `millis64()`). Contactors close at boot as today; the checks marked "after grace" start after it.
 - Debounce: ~5 s unless noted. Opening goes through the existing contactor-closing permission in `comm_contactorcontrol.cpp`. Raise an event for each trip (one new event, or one per cause, implementer's choice).
 
-#### 7a. Checks that run always (inverter detected or not)
+#### 7a. Checks that run always (inverter detected or not) - separate PR
+
+Ship 7a as its own small upstream draft PR ("Safety: overheat hysteresis"), independent of 7b/7c; it doesn't depend on inverter detection.
 
 1. Over-temperature hysteresis (low priority, small): keep the existing open at max temperature > 50.0 C (`BATTERY_MAXTEMPERATURE`, `EVENT_BATTERY_OVERHEAT` -> FAULT), but only clear it once the max temperature drops to 45.0 C (new constant). Not latched across reboot. Implement as a per-pack static latch in `check_battery_temperatures()`, the same shape as the cell-voltage latches from upstream #3324, so the style matches.
 
