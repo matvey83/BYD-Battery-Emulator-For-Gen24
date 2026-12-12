@@ -105,9 +105,10 @@ Approved mockups: `/workspace/oled-mock/pages6.png` (renderer `render4.py`) and 
   3. After the grace period, no inverter detected, and no valid cell data (battery CAN not alive, or min/max cell mV is 0): open the contactors. TODO: maybe also apply this when an inverter is present.
   4. Hold them open while no inverter is detected (no cycling on voltage rebound).
   5. Clear the hold only when an inverter is detected AND every cell is within min - `CELL_CRITICAL_MV` to max + `CELL_CRITICAL_MV`.
-  6. With an inverter detected, behavior is unchanged.
+  6. Discharge only: no inverter detected and charge current above ~2 A for ~3 s (no boot grace): open the contactors, raise an event, latch until reboot or an inverter is detected. Precharge/start-up current is discharge, so it won't trip.
+  7. With an inverter detected, behavior is unchanged.
 - Inverter detection: all 22 CAN protocols set `CAN_inverter_still_alive` (use the existing `inverter_detected` logic in `safety.cpp`); BYD-MODBUS, KOSTAL-RS485 and PYLON-LV-RS485 each have a missing event. Build one shared "inverter alive" helper; no inverter selected = not detected. Act through the existing contactor-closing permission in `comm_contactorcontrol.cpp`.
-- Unit tests for the grace period, the debounced trip, no cell data, the hold, the clear, and no change with an inverter present.
+- Unit tests for the grace period, the debounced trip, the charge-current trip, no cell data, the hold, the clear, and no change with an inverter present.
 
 ### 8. Heartbeat output for a fail-safe contactor-supply relay
 
