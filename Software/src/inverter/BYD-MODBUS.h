@@ -21,6 +21,8 @@ class BydModbusInverter : public ModbusInverterProtocol {
   static constexpr const char* Name = "BYD HVS/HVM over Modbus";
   // Register 401 changed within the last HISTORY_LENGTH watchdog periods, see verify_inverter_modbus()
   bool heard_from_inverter() override { return register_401_toggling; }
+  // As long as verify_inverter_modbus() takes to call register 401 stale
+  uint32_t detection_wait_ms() override;
 
  protected:
   // Fills the registers that never change, and creates the FaultBuffers. Called once from setup()
