@@ -10,7 +10,6 @@
 #include "../network/network_status.h"
 #include "../utils/events.h"
 #include "../utils/logging.h"
-#include "../utils/version.h"
 #include "fonts.h"
 #include "ssd130x_init.h"
 
@@ -26,8 +25,13 @@
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 
-// Logger prefix is seconds.millis; t= is raw millis() so a syslog line still has it.
+// Startup trace, compiled in only with -DDEBUG_OLED_STARTUP. Logger prefix is seconds.millis;
+// t= is raw millis() so a syslog line still has it.
+#ifdef DEBUG_OLED_STARTUP
 #define OLED_LOG(fmt, ...) logging.printf("OLED: t=%lu " fmt "\n", (unsigned long)millis(), ##__VA_ARGS__)
+#else
+#define OLED_LOG(fmt, ...) ((void)0)
+#endif
 
 i2c_master_bus_handle_t bus_handle;
 i2c_master_dev_handle_t dev_handle;
@@ -36,20 +40,24 @@ unsigned long lastUpdateMillis = 0;
 static std::vector<EventData> order_events;
 int num_batteries = 1;
 
+#ifdef DEBUG_OLED_STARTUP
 // Records ignored i2c_write results during the blank clear and the first paint.
 // Off for every later frame. Does not change what is transmitted.
 static bool oled_trace_on = false;
 static unsigned oled_trace_failures = 0;
 static esp_err_t oled_trace_first_err = ESP_OK;
+#endif
 
 static esp_err_t i2c_write(const uint8_t* data, size_t len) {
   esp_err_t err = i2c_master_transmit(dev_handle, data, len, 1000 / portTICK_PERIOD_MS);
+#ifdef DEBUG_OLED_STARTUP
   if (oled_trace_on && err != ESP_OK) {
     if (oled_trace_failures == 0) {
       oled_trace_first_err = err;
     }
     oled_trace_failures++;
   }
+#endif
   return err;
 }
 
@@ -167,45 +175,7 @@ static void clear() {
   }
 }
 
-static const char* oled_reset_name(esp_reset_reason_t reason) {
-  switch (reason) {
-    case ESP_RST_UNKNOWN:
-      return "UNKNOWN";
-    case ESP_RST_POWERON:
-      return "POWERON";
-    case ESP_RST_EXT:
-      return "EXT";
-    case ESP_RST_SW:
-      return "SW";
-    case ESP_RST_PANIC:
-      return "PANIC";
-    case ESP_RST_INT_WDT:
-      return "INT_WDT";
-    case ESP_RST_TASK_WDT:
-      return "TASK_WDT";
-    case ESP_RST_WDT:
-      return "WDT";
-    case ESP_RST_DEEPSLEEP:
-      return "DEEPSLEEP";
-    case ESP_RST_BROWNOUT:
-      return "BROWNOUT";
-    case ESP_RST_SDIO:
-      return "SDIO";
-    case ESP_RST_USB:
-      return "USB";
-    case ESP_RST_JTAG:
-      return "JTAG";
-    case ESP_RST_EFUSE:
-      return "EFUSE";
-    case ESP_RST_PWR_GLITCH:
-      return "PWR_GLITCH";
-    case ESP_RST_CPU_LOCKUP:
-      return "CPU_LOCKUP";
-    default:
-      return "UNLISTED";
-  }
-}
-
+#ifdef DEBUG_OLED_STARTUP
 static void oled_log_saved_option() {
 #ifdef HW_LILYGO2CAN
   OLED_LOG("saved gpioopt1=%u (1=I2C display)", (unsigned)user_selected_gpioopt1);
@@ -213,8 +183,6 @@ static void oled_log_saved_option() {
   OLED_LOG("saved gpioopt4=%u (1=I2C display)", (unsigned)user_selected_gpioopt4);
 #elif defined(HW_WAVESHARE)
   OLED_LOG("saved gpioopt6=%u (1=I2C display)", (unsigned)user_selected_gpioopt6);
-#else
-  OLED_LOG("saved display option unavailable on this board");
 #endif
 }
 
@@ -232,25 +200,30 @@ static void oled_trace_begin() {
 static void oled_trace_end(const char* stage) {
   oled_trace_on = false;
   if (oled_trace_failures == 0) {
-    OLED_LOG("%s=ok fails=0 panel-lit=unavailable", stage);
+    OLED_LOG("%s=ok fails=0", stage);
   } else {
-    OLED_LOG("%s=err fails=%u first=%s(%d) panel-lit=unavailable", stage, oled_trace_failures,
-             esp_err_to_name(oled_trace_first_err), (int)oled_trace_first_err);
+    OLED_LOG("%s=err fails=%u first=%s(%d)", stage, oled_trace_failures, esp_err_to_name(oled_trace_first_err),
+             (int)oled_trace_first_err);
   }
 }
+#else
+static void oled_log_saved_option() {}
+static void oled_log_err(const char*, esp_err_t) {}
+static void oled_trace_begin() {}
+static void oled_trace_end(const char*) {}
+#endif  // DEBUG_OLED_STARTUP
 
 void init_display() {
   auto display_sda = esp32hal->DISPLAY_SDA_PIN();
   auto display_scl = esp32hal->DISPLAY_SCL_PIN();
 
-  const esp_reset_reason_t reset = esp_reset_reason();
-  OLED_LOG("start build=%s", BUILD_VERSION);
-  OLED_LOG("reset=%s(%d) board=%s", oled_reset_name(reset), (int)reset, esp32hal->name());
+  OLED_LOG("start");
+  OLED_LOG("reset=%d board=%s", (int)esp_reset_reason(), esp32hal->name());
   oled_log_saved_option();
   // tx_ms is the value passed to i2c_master_transmit (parameter xfer_timeout_ms).
   OLED_LOG("cfg sda=%d scl=%d clk_hz=%lu tx_ms=%d probe_ms=100 retries=none mode=status-pages", (int)display_sda,
            (int)display_scl, (unsigned long)I2C_MASTER_FREQ_HZ, 1000 / portTICK_PERIOD_MS);
-  OLED_LOG("driver=SSD1306/SSD1309-shared type-id=unavailable panel-reset-gpio=none");
+  OLED_LOG("driver=SSD1306/SSD1309-shared panel-reset-gpio=none");
 
   if (display_sda == GPIO_NUM_NC || display_scl == GPIO_NUM_NC) {
     OLED_LOG("decision=skip reason=pins-nc");
@@ -260,7 +233,7 @@ void init_display() {
   OLED_LOG("decision=init");
 
   if (!esp32hal->alloc_pins("I2C Display", display_sda, display_scl)) {
-    OLED_LOG("pin-alloc=err sda=%d scl=%d", (int)display_sda, (int)display_scl);
+    logging.printf("Failed to allocate pins for I2C Display\n");
     return;
   }
   OLED_LOG("pin-alloc=ok");
@@ -282,6 +255,7 @@ void init_display() {
   esp_err_t bus_err = i2c_new_master_bus(&bus_config, &bus_handle);
   oled_log_err("i2c-bus", bus_err);
   if (bus_err != ESP_OK) {
+    logging.printf("Failed to create I2C bus for Display\n");
     return;
   }
 
@@ -300,10 +274,10 @@ void init_display() {
   }
   const uint16_t addr = ssd130x_select_i2c_address(ack_3c, ack_3d);
   if (addr == 0) {
-    OLED_LOG("address=none result=err");
+    logging.printf("Failed to find I2C Display at 0x3C/0x3D\n");
     return;
   }
-  OLED_LOG("address=0x%02X controller-id=unavailable", (unsigned)addr);
+  OLED_LOG("address=0x%02X", (unsigned)addr);
 
   i2c_device_config_t dev_config = {
       .dev_addr_length = I2C_ADDR_BIT_LEN_7,
@@ -315,6 +289,7 @@ void init_display() {
   esp_err_t add_err = i2c_master_bus_add_device(bus_handle, &dev_config, &dev_handle);
   oled_log_err("add-device", add_err);
   if (add_err != ESP_OK) {
+    logging.printf("Failed to add I2C Display device\n");
     return;
   }
 
@@ -327,8 +302,9 @@ void init_display() {
   }
   esp_err_t init_err = i2c_write(buf, sizeof(buf));
   oled_log_err("init-cmd", init_err);
-  OLED_LOG("init-cmd bytes=%u off-then-on per-cmd-ack=unavailable", (unsigned)sizeof(buf));
+  OLED_LOG("init-cmd bytes=%u off-then-on", (unsigned)sizeof(buf));
   if (init_err != ESP_OK) {
+    logging.printf("Failed to initialize I2C Display\n");
     return;
   }
 
