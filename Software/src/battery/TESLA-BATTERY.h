@@ -24,9 +24,9 @@ inline bool tesla_cac_plausible(uint32_t min_x10, uint32_t avg_x10, uint32_t max
 inline constexpr int16_t tesla_hvp_pack_voltage_max_dV = 10000;
 
 // Voltage to publish as status.voltage_dV.
-// Contactors not open: hv_bus_dV (0x132, the DC link).
-// Contactors open: HVP_packVoltage if fresh and in range, else the brick sum (sum(mV) / 100,
-// truncated) if every expected brick is non-zero, else hv_bus_dV.
+// Contactors closed: hv_bus_dV (0x132, the DC link).
+// Any other state (open, precharging, opening): HVP_packVoltage if fresh and in range, else the
+// brick sum (sum(mV) / 100, truncated) if every expected brick is non-zero, else hv_bus_dV.
 inline uint16_t tesla_reported_voltage_dV(bool contactors_open, uint16_t hv_bus_dV, int16_t hvp_pack_dV, bool hvp_fresh,
                                           const uint16_t* cell_mV, uint16_t cell_count) {
   if (!contactors_open) {
@@ -168,8 +168,9 @@ class TeslaBattery : public CanBattery {
   static constexpr const char* NameSX = "Tesla Model S/X";
   static constexpr const char* Name3Y = "Tesla Model 3/Y";
 
-  // 0x212 BMS_contactorState OPEN (CLOSED is 4).
+  // 0x212 BMS_contactorState OPEN and CLOSED.
   static constexpr uint8_t ContactorOpen = 1;
+  static constexpr uint8_t ContactorClosed = 4;
   // 0x7AA mux 1 is one page of the rotating HVP_debugMessage, so gaps of a few seconds are normal.
   // The last HVP_packVoltage stays usable for this many update_values() calls (1 Hz).
   static constexpr uint16_t HvpPackVoltageFresh_s = 30;
