@@ -14,12 +14,6 @@ enum class TeslaPackFamily : uint8_t {
   LegacySX,      // TeslaLegacyBattery: Model S/X 2012-2020
 };
 
-// Capacity when new from 0x392 mux 1 bits 40-49, in 0.1 kWh. 0, 0.1 kWh, 10-bit
-// SNA (1023), and values outside 20.0-100.0 kWh are not used for grouping.
-inline bool tesla_energy_when_new_plausible_x10(uint16_t energy_x10) {
-  return energy_x10 >= 200 && energy_x10 <= 1000;
-}
-
 inline ModuleGrouping tesla_module_grouping(TeslaPackFamily family, uint16_t bricks, bool sx_chassis = false,
                                             uint16_t energy_when_new_x10 = 0) {
   // Long Range / Performance NCA 96s46p, and Mid Range (~62 kWh). 23+25+25+23,
@@ -63,13 +57,10 @@ inline ModuleGrouping tesla_module_grouping(TeslaPackFamily family, uint16_t bri
   }
   switch (bricks) {
     case 96:
-      if (!tesla_energy_when_new_plausible_x10(energy_when_new_x10)) {
-        return ModuleGrouping();
-      }
       if (energy_when_new_x10 >= 450 && energy_when_new_x10 <= 600) {
         return ModuleGrouping::from_sizes(SIZES_96_SR, sizeof(SIZES_96_SR), bricks);
       }
-      if (energy_when_new_x10 >= 601) {
+      if (energy_when_new_x10 >= 601 && energy_when_new_x10 <= 1000) {
         return ModuleGrouping::from_sizes(SIZES_96_LR, sizeof(SIZES_96_LR), bricks);
       }
       return ModuleGrouping();
