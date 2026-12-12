@@ -107,7 +107,7 @@ Approved mockups: `/workspace/oled-mock/pages6.png` (renderer `render4.py`) and 
 
 1. Over-temperature hysteresis: keep the existing open at max temperature > 50.0 C (`BATTERY_MAXTEMPERATURE`, `EVENT_BATTERY_OVERHEAT` -> FAULT), but only clear it once the max temperature drops to 45.0 C (new constant). Not latched.
 2. No valid temperature data after grace: open the contactors. "Valid" = the battery has reported a real temperature (e.g. Tesla's `temperature_seen` after the first 0x332 frame; today it reports 0.0 C until then).
-3. Frozen temperature data: no temperature update for a few seconds (e.g. 10 s) counts as no valid data.
+3. Frozen temperature data: no temperature update for 60 s (reuse the grace constant for consistency) counts as no valid data.
 
 #### 7b. Checks that run only when no inverter is detected
 
