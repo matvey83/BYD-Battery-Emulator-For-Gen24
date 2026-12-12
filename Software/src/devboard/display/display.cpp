@@ -153,12 +153,15 @@ static void clear() {
   }
 }
 
-#ifdef HW_UNIFIED_S3
 // The display's address: the one the board config gives, if a display answers
-// there, or else the first of 0x3C and 0x3D that answers, as the other boards
-// look. 0, having logged where it looked, when none does.
+// there, or else the first of 0x3C and 0x3D that answers (0x3C default, 0x3D if
+// the address jumper is set). 0, having logged where it looked, when none does.
 static uint16_t find_display_address() {
+#ifdef HW_UNIFIED_S3
   const uint16_t configured = board_config.display_address;
+#else
+  const uint16_t configured = 0;
+#endif
   // After power-on the panel can miss the first probe, so retry for up to ~2 s.
   for (int attempt = 0; attempt < 20; attempt++) {
     if (attempt > 0) {
@@ -186,7 +189,6 @@ static uint16_t find_display_address() {
   }
   return 0;
 }
-#endif
 
 void init_display() {
   auto display_sda = esp32hal->DISPLAY_SDA_PIN();
@@ -230,30 +232,10 @@ void init_display() {
   }
 #endif  // HW_UNIFIED_S3
 
-#ifdef HW_UNIFIED_S3
   const uint16_t addr = find_display_address();
   if (addr == 0) {
     return;  // find_display_address() logged where it looked
   }
-#else
-  // Common OLED addresses: 0x3C default, 0x3D if the address jumper is set.
-  // After power-on the panel can miss the first probe, so retry for up to ~2 s.
-  uint16_t addr = 0;
-  for (int attempt = 0; addr == 0 && attempt < 20; attempt++) {
-    if (attempt > 0) {
-      delay(100);
-    }
-    // The retries can outlast the connectivity task's 5 s watchdog when no panel answers.
-    esp_task_wdt_reset();
-    const bool ack_3c = i2c_master_probe(bus_handle, SSD130X_I2C_ADDR_PRIMARY, 100) == ESP_OK;
-    const bool ack_3d = ack_3c ? false : (i2c_master_probe(bus_handle, SSD130X_I2C_ADDR_ALTERNATE, 100) == ESP_OK);
-    addr = ssd130x_select_i2c_address(ack_3c, ack_3d);
-  }
-  if (addr == 0) {
-    logging.printf("Failed to find I2C Display at 0x3C/0x3D\n");
-    return;
-  }
-#endif
 
   i2c_device_config_t dev_config = {
       .dev_addr_length = I2C_ADDR_BIT_LEN_7,
