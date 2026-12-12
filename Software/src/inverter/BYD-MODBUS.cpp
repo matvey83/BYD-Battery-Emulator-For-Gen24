@@ -311,6 +311,7 @@ void BydModbusInverter::verify_inverter_modbus() {
     } else {
       clear_event(EVENT_MODBUS_INVERTER_MISSING);
     }
+    register_401_toggling = !all_401_values_equal;
 
     // Update history
     register_401_history[history_index] = mbPV[401];

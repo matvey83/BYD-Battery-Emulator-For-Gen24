@@ -3,6 +3,7 @@
 
 #include "../Software/src/battery/BATTERIES.h"
 #include "../Software/src/charger/CHARGERS.h"
+#include "../Software/src/communication/contactorcontrol/comm_contactorcontrol.h"
 #include "../Software/src/datalayer/datalayer.h"
 #include "../Software/src/devboard/hal/hal.h"
 #include "../Software/src/devboard/safety/safety.h"
@@ -12,9 +13,20 @@
 void RegisterCanLogTests(void);
 void RegisterStillAliveTests(void);
 
+extern bool no_inverter_hold[3];
+extern uint8_t no_inverter_out_of_range_s[3];
+
 class DataLayerResetListener : public ::testing::EmptyTestEventListener {
  public:
   void OnTestStart(const ::testing::TestInfo& /*test_info*/) override {
+    /* Any test that runs update_machineryprotection() past the boot grace with no inverter
+       engages the no-inverter hold, so release it before the next test starts. */
+    for (uint8_t i = 0; i < 3; i++) {
+      no_inverter_hold[i] = false;
+      no_inverter_out_of_range_s[i] = 0;
+    }
+    apply_no_inverter_protection();
+
     datalayer = DataLayer();
     reset_all_events();
 

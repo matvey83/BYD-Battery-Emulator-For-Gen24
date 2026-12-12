@@ -25,6 +25,11 @@ extern uint16_t pwm_hold_duty;
 // BMS reset. Stays 0 without BMS power control, the LBC then being powered from before boot.
 extern uint32_t bms_power_on_ms;
 
+/* Holds a pack's contactors open while the no-inverter protection asks for it (safety.cpp), through
+   the permissions every contactor path already obeys. Called on every contactor tick and by the
+   safety check itself. */
+void apply_no_inverter_protection();
+
 /**
  * @brief Handle BMS power output
  *

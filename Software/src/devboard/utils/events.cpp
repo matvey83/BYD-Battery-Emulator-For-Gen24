@@ -239,6 +239,7 @@ void init_events(void) {
   set_battery_event_level(EVENT_CELL_UNDER_VOLTAGE, EVENT_LEVEL_WARNING);
   set_battery_event_level(EVENT_CELL_OVER_VOLTAGE, EVENT_LEVEL_WARNING);
   set_battery_event_level(EVENT_CELL_DEVIATION_HIGH, EVENT_LEVEL_WARNING);
+  set_battery_event_level(EVENT_NO_INVERTER_CELL_LIMIT, EVENT_LEVEL_WARNING);
   events.entries[EVENT_UNKNOWN_EVENT_SET].level = EVENT_LEVEL_ERROR;
   events.entries[EVENT_OTA_UPDATE].level = EVENT_LEVEL_UPDATE;
   events.entries[EVENT_OTA_UPDATE_TIMEOUT].level = EVENT_LEVEL_INFO;
@@ -593,6 +594,9 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
       return "CELL VOLTAGE CRITICALLY HIGH! Not possible to continue. Inspect battery!";
     case EVENT_CELL_DEVIATION_HIGH:
       return "Large cell voltage deviation! Check balancing of cells";
+    case EVENT_NO_INVERTER_CELL_LIMIT:
+      return "No inverter detected and a cell is at its voltage limit, or there is no cell data. Contactors held "
+             "open until an inverter is detected. Data: the cell voltage in mV, 0 = no cell data";
     case EVENT_UNKNOWN_EVENT_SET:
       return "An unknown event was set! Review your code!";
     case EVENT_DUMMY_INFO:

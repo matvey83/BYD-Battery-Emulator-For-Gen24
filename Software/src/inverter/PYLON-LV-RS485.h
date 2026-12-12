@@ -11,6 +11,7 @@ class PylonLV485InverterProtocol : public Rs485InverterProtocol {
   void receive();
   void update_values();
   static constexpr const char* Name = "Pylontech LV over RS485";
+  bool heard_from_inverter() override { return inverter_detected && incoming_message_counter > 0; }
 
  private:
   /* How many value updates we can go without inverter gets reported as missing

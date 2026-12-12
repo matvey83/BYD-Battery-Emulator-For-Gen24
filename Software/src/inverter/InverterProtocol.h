@@ -74,6 +74,13 @@ class InverterProtocol {
 
   // Some inverters are slow to boot; suppress the CAN-missing fault during a startup grace window.
   virtual bool needs_can_startup_grace() { return false; }
+
+  /* Whether the inverter itself has been heard at least once and is not missing now, for the
+     no-inverter battery protection (inverter_is_alive() in safety.cpp). RS485/Modbus protocols
+     answer from their own missing-event logic. CAN protocols share the aliveness counter in
+     safety.cpp and override this only when they refresh that counter without a frame from the
+     inverter. */
+  virtual bool heard_from_inverter() { return true; }
 };
 
 extern InverterProtocol* inverter;

@@ -19,6 +19,8 @@ class BydModbusInverter : public ModbusInverterProtocol {
   bool setup() override;
   void update_values();
   static constexpr const char* Name = "BYD HVS/HVM over Modbus";
+  // Register 401 changed within the last HISTORY_LENGTH watchdog periods, see verify_inverter_modbus()
+  bool heard_from_inverter() override { return register_401_toggling; }
 
  protected:
   // Fills the registers that never change, and creates the FaultBuffers. Called once from setup()
@@ -67,6 +69,9 @@ class BydModbusInverter : public ModbusInverterProtocol {
   static const uint32_t WATCHDOG_TIMEOUT_MAX_S = 3600;
   uint16_t bms_char_dis_status = BYD_MODE_IDLE;
   bool all_401_values_equal = false;
+  // Only the inverter writes register 401, so a change there is the inverter itself. False until
+  // the first watchdog period has seen one.
+  bool register_401_toggling = false;
 
   // FaultBuffers, 10 entries of 10 registers from 1000 on, which the inverter reads every 20 s
   static constexpr uint16_t REG_FAULTS = 1000;

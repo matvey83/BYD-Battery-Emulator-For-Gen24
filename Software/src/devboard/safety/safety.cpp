@@ -1,5 +1,6 @@
 #include "safety.h"
 #include "../../battery/BATTERIES.h"
+#include "../../communication/contactorcontrol/comm_contactorcontrol.h"
 #ifndef SMALL_FLASH_DEVICE  // Chargers are left out of the small flash devices
 #include "../../charger/CHARGERS.h"
 #endif  // SMALL_FLASH_DEVICE
@@ -21,6 +22,10 @@ static bool battery_empty_event_fired = false;
 #define LOWEST_ALLOWED_CELLVOLTAGE_RECOVERY_CHARGE_MV 2000  //If cells are below this, recovery charge not allowed
 #define HYSTERESIS_OFFSET_DV 20
 #define CELL_HYSTERESIS_MV 20  // Re-allow charge only once max cell drops this far below limit (avoids chatter at knee)
+// With no inverter detected nothing tells the inverter to stop at the cell limits, so the emulator
+// opens the contactors itself. Contactors close at boot as before; the check starts after this.
+#define NO_INVERTER_SAFETY_GRACE_MS 60000
+#define NO_INVERTER_TRIP_S 5  // A pack out of range for this many seconds in a row is opened
 
 //battery pause status begin
 bool emulator_pause_request_ON = false;
@@ -36,6 +41,9 @@ bool battery3_detected = false;
 bool charger_detected = false;
 #endif  // SMALL_FLASH_DEVICE
 bool inverter_detected = false;
+// Per pack: contactors held open by the no-inverter protection, and how long it has been out of range
+bool no_inverter_hold[3] = {false, false, false};
+uint8_t no_inverter_out_of_range_s[3] = {0, 0, 0};
 
 battery_pause_status emulator_pause_status = NORMAL;
 //battery pause status end
@@ -311,6 +319,66 @@ static void check_soh_difference(void) {
     set_event(EVENT_SOH_DIFFERENCE, (uint8_t)(MAX_SOH_DEVIATION_PPTT / 100));
   } else if (compared) {
     clear_event(EVENT_SOH_DIFFERENCE);
+  }
+}
+
+bool inverter_is_alive() {
+  if (!inverter) {
+    return false;  // No inverter selected
+  }
+  // CAN: seen at least once and not missing now, the same counter the missing event follows
+  if (inverter->interface_type() == InverterInterfaceType::Can &&
+      (!inverter_detected || !datalayer.system.status.CAN_inverter_still_alive)) {
+    return false;
+  }
+  // RS485/Modbus: the protocol's own missing logic. CAN: a protocol that feeds the counter itself
+  return inverter->heard_from_inverter();
+}
+
+bool no_inverter_protection_holds_open(uint8_t number) {
+  return number >= 1 && number <= 3 && no_inverter_hold[number - 1];
+}
+
+/* With no inverter detected, for example an inverter that does not talk to the emulator, nothing
+   stops it at the cell limits. So once the boot grace has passed, a pack whose lowest cell is at
+   or below its minimum, whose highest cell is at or above its maximum, or that has no cell data,
+   has its contactors opened. They are held open while no inverter is detected, so the rebound of
+   the cell voltage cannot cycle them, and released only once an inverter is detected and every
+   cell is back within the critical limits. With an inverter detected nothing changes. */
+static void check_no_inverter_protection(const DATALAYER_BATTERY_TYPE& pack, bool pack_alive, uint8_t number,
+                                         bool inverter_alive) {
+  static int16_t trip_mV[3] = {0, 0, 0};  // What the event reports while held, 0 = no cell data
+  bool& hold = no_inverter_hold[number - 1];
+  uint8_t& seconds = no_inverter_out_of_range_s[number - 1];
+  const int32_t lowest_mV = pack.status.cell_min_voltage_mV;
+  const int32_t highest_mV = pack.status.cell_max_voltage_mV;
+  const bool cell_data = pack_alive && lowest_mV > 0 && highest_mV > 0;
+
+  if (inverter_alive) {
+    seconds = 0;
+    if (hold && cell_data && lowest_mV >= (int32_t)pack.info.min_cell_voltage_mV - CELL_CRITICAL_MV &&
+        highest_mV <= (int32_t)pack.info.max_cell_voltage_mV + CELL_CRITICAL_MV) {
+      hold = false;
+      clear_event(EVENT_NO_INVERTER_CELL_LIMIT, number);
+    }
+  } else if (millis64() >= NO_INVERTER_SAFETY_GRACE_MS) {
+    // TODO: the no-cell-data check could later apply even when an inverter is present
+    const bool low = lowest_mV <= pack.info.min_cell_voltage_mV;
+    const bool high = highest_mV >= pack.info.max_cell_voltage_mV;
+    if (!cell_data || low || high) {
+      if (seconds <= NO_INVERTER_TRIP_S) {
+        seconds++;
+      }
+      if (seconds > NO_INVERTER_TRIP_S && !hold) {  // The first pass plus NO_INVERTER_TRIP_S more
+        hold = true;
+        trip_mV[number - 1] = !cell_data ? 0 : (low ? lowest_mV : highest_mV);
+      }
+    } else {
+      seconds = 0;
+    }
+  }
+  if (hold) {  // Raised on every pass, so the reason stays shown even after the events are cleared
+    set_event(EVENT_NO_INVERTER_CELL_LIMIT, trip_mV[number - 1], number);
   }
 }
 
@@ -591,6 +659,23 @@ void update_machineryprotection(uint32_t currentMillis) {
       check_limits_respected(battery3, datalayer.battery3, 3);
     }
   }
+
+  // No inverter detected: the emulator keeps each pack within its cell voltage limits itself
+  const bool inverter_alive = inverter_is_alive();
+  if (battery) {
+    check_no_inverter_protection(
+        datalayer.battery, battery_detected && datalayer.battery.status.CAN_battery_still_alive, 1, inverter_alive);
+  }
+  if (battery2) {
+    check_no_inverter_protection(
+        datalayer.battery2, battery2_detected && datalayer.battery2.status.CAN_battery_still_alive, 2, inverter_alive);
+  }
+  if (battery3) {
+    check_no_inverter_protection(
+        datalayer.battery3, battery3_detected && datalayer.battery3.status.CAN_battery_still_alive, 3, inverter_alive);
+  }
+  // Now, not on the next contactor tick: parallel_safety.cpp has just re-allowed packs 2 and 3
+  apply_no_inverter_protection();
 
   check_soh_difference();
 

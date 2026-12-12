@@ -14,6 +14,7 @@ class GivEnergyLvRs485Inverter : public Rs485InverterProtocol {
   void receive() override;
   void update_values() override;
   static constexpr const char* Name = "GivEnergy LV battery via RS485";
+  bool heard_from_inverter() override { return inverter_detected && incoming_message_counter > 0; }
 
   // Wire values for the current datalayer. Public for the unit tests.
   static givenergy_lv::Snapshot snapshot_from_datalayer();

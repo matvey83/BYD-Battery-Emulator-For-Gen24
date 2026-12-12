@@ -293,11 +293,41 @@ static void dbg_contactors(const char* state) {
   logging.println(state);
 }
 
+/* Pack 1 is held open through the inverter's permission, which this ladder, the precharge control and
+   every battery integration that closes its own contactors already follow; packs 2 and 3 through
+   their own. On release pack 1 gets back what the inverter integration last gave it, so one that
+   grants it itself (Kostal, Solax) keeps its own say. Packs 2 and 3 are re-allowed by
+   check_parallel_battery_safety(), as after any other stop. */
+void apply_no_inverter_protection() {
+  static bool holding = false;
+  static bool inverter_permission = true;
+  bool& permission = datalayer.system.status.inverter_allows_contactor_closing;
+  if (no_inverter_protection_holds_open(1)) {
+    if (!holding) {
+      inverter_permission = permission;
+      holding = true;
+    } else if (permission) {
+      inverter_permission = true;  // Granted again by the inverter integration while held
+    }
+    permission = false;
+  } else if (holding) {
+    permission = inverter_permission;
+    holding = false;
+  }
+  if (no_inverter_protection_holds_open(2)) {
+    datalayer.system.status.battery2_allowed_contactor_closing = false;
+  }
+  if (no_inverter_protection_holds_open(3)) {
+    datalayer.system.status.battery3_allowed_contactor_closing = false;
+  }
+}
+
 // Main functions of the handle_contactors include checking if inverter allows for closing, checking battery 2, checking BMS power output, and actual contactor closing/precharge via GPIO
 static void run_contactors() {
   if (inverter && inverter->controls_contactor()) {
     datalayer.system.status.inverter_allows_contactor_closing = inverter->allows_contactor_closing();
   }
+  apply_no_inverter_protection();
 
   auto posPin = esp32hal->POSITIVE_CONTACTOR_PIN();
   auto negPin = esp32hal->NEGATIVE_CONTACTOR_PIN();
@@ -366,8 +396,10 @@ static void run_contactors() {
     if (contactorStatus == COMPLETED) {
       if (!datalayer.system.status.inverter_allows_contactor_closing) {
         // Inverter-commanded opening stays immediate: the inverter has already
-        // stopped power transfer before revoking its permission
-        dbg_contactors("OPEN (inverter request)");
+        // stopped power transfer before revoking its permission. The no-inverter
+        // protection opens immediately too: with no inverter to ask, opening is the only stop
+        dbg_contactors(no_inverter_protection_holds_open(1) ? "OPEN (no inverter, cell limit)"
+                                                            : "OPEN (inverter request)");
         contactorStatus = DISCONNECTED;
       } else if (datalayer.system.info.equipment_stop_active) {
         // Equipment stop: every e-stop entry point also issues a battery pause,
