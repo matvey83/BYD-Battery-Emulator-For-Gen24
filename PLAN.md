@@ -105,7 +105,7 @@ Approved mockups: `/workspace/oled-mock/pages6.png` (renderer `render4.py`) and 
 
 #### 7a. Checks that run always (inverter detected or not) - separate PR
 
-Ship 7a as its own small upstream draft PR ("Safety: overheat hysteresis"), independent of 7b/7c; it doesn't depend on inverter detection.
+Ship 7a as its own small upstream draft PR ("Safety: overheat hysteresis"), independent of 7b; it doesn't depend on inverter detection.
 
 1. Over-temperature hysteresis (low priority, small): keep the existing open at max temperature > 50.0 C (`BATTERY_MAXTEMPERATURE`, `EVENT_BATTERY_OVERHEAT` -> FAULT), but only clear it once the max temperature drops to 45.0 C (new constant). Not latched across reboot. Implement as a per-pack static latch in `check_battery_temperatures()`, the same shape as the cell-voltage latches from upstream #3324, so the style matches.
 
