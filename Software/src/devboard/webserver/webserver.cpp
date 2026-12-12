@@ -1734,10 +1734,15 @@ static void render_battery_card(String& content, const String& style, const Batt
   if (scaled) {
     char scaled_soc_text[8];
     format_soc_pptt(scaled_soc_text, sizeof(scaled_soc_text), v.reported_soc, 1);
-    content += "<h4 style='color: white;'>Scaled SOC: " + String(scaled_soc_text) +
-               "&percnt; (real: " + String(real_soc_text) + "&percnt;)</h4>";
+    content += "<h4 style='color: white;'>Scaled SOC: ";
+    content += scaled_soc_text;
+    content += "&percnt; (real: ";
+    content += real_soc_text;
+    content += "&percnt;)</h4>";
   } else {
-    content += "<h4 style='color: white;'>SOC: " + String(real_soc_text) + "&percnt;</h4>";
+    content += "<h4 style='color: white;'>SOC: ";
+    content += real_soc_text;
+    content += "&percnt;</h4>";
   }
 
   // Unknown until the integration has decoded a state of health, rather than the soh_pptt default
