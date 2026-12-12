@@ -323,6 +323,24 @@ TEST(CellBarTests, HeightsMatchTheMockups) {
   }
 }
 
+// The approved mockups are drawn on the 53px grouped bars (with module brackets).
+TEST(CellBarTests, GroupedHeightsMatchTheMockups) {
+  struct Case {
+    uint16_t min_mV;
+    uint16_t max_mV;
+    uint8_t low_px;
+    uint8_t high_px;
+  };
+  // NCA/NCM mid SOC, NCA/NCM low SOC, LFP.
+  const Case cases[] = {{3860, 3915, 15, 43}, {3430, 3470, 17, 41}, {3292, 3308, 22, 36}};
+  for (const Case& c : cases) {
+    const uint16_t mv[] = {c.min_mV, c.max_mV};
+    const CellScale scale = cell_voltage_scale(mv, 2);
+    EXPECT_EQ(cell_bar_height(c.min_mV, scale, CELL_BAR_GROUPED_PX), c.low_px) << c.min_mV;
+    EXPECT_EQ(cell_bar_height(c.max_mV, scale, CELL_BAR_GROUPED_PX), c.high_px) << c.max_mV;
+  }
+}
+
 TEST(CellBarTests, EqualCellsSitAtMidHeight) {
   const uint16_t mv[] = {3912, 3912, 3912};
   const CellScale scale = cell_voltage_scale(mv, 3);
