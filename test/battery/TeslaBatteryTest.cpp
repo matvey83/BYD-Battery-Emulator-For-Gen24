@@ -1624,6 +1624,38 @@ TEST_F(TeslaBatteryTest, OpenContactorsReportTheStackVoltage) {
   EXPECT_EQ(EventState(EVENT_BATTERY_FUSE), EVENT_STATE_ACTIVE);
 }
 
+// Precharge (0x212 CLOSING, 3) and OPENING (2): the link is ramping, not the pack, so the stack is
+// published and the undervoltage limit and the fuse window stay off it. CLOSED keeps 0x132.
+TEST_F(TeslaBatteryTest, PrechargeReportsTheStackVoltage) {
+  reset_all_events();
+
+  pack_->handle_incoming_can_frame(BmsStatus(3));     // CLOSING
+  pack_->handle_incoming_can_frame(HvBus(12000, 0));  // 120.0 V, link still ramping
+  pack_->handle_incoming_can_frame(HvpMux1(1200, 3889));
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.status.voltage_dV, 3889);
+  EXPECT_GE(datalayer.battery.status.voltage_dV, datalayer.battery.info.min_design_voltage_dV);
+
+  pack_->handle_incoming_can_frame(HvBus(300, 0));  // 3.0 V, inside the fuse window
+  pack_->handle_incoming_can_frame(HvpMux1(30, 3889));
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.status.voltage_dV, 3889);
+  EXPECT_EQ(EventState(EVENT_BATTERY_FUSE), EVENT_STATE_INACTIVE);
+
+  pack_->handle_incoming_can_frame(BmsStatus(4));  // CLOSED
+  pack_->handle_incoming_can_frame(HvBus(38850, 0));
+  pack_->handle_incoming_can_frame(HvpMux1(3885, 3889));
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.status.voltage_dV, 3885);
+
+  pack_->handle_incoming_can_frame(BmsStatus(2));  // OPENING
+  pack_->handle_incoming_can_frame(HvBus(12000, 0));
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.status.voltage_dV, 3889);
+  EXPECT_EQ(EventState(EVENT_BATTERY_FUSE), EVENT_STATE_INACTIVE);
+  reset_all_events();
+}
+
 // String tables are indexed by raw CAN values; past the end must read "UNKNOWN", not off the table.
 TEST_F(TeslaBatteryTest, HtmlStringLookupsStayInsideTheTable) {
   EXPECT_STREQ(getContactorText(5), "CLOSED");

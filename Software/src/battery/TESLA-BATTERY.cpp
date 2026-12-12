@@ -491,12 +491,12 @@ void TeslaBattery::
   soc_hold.update(datalayer_battery->status.CAN_battery_still_alive > 0, battery_index);
   datalayer_battery->status.real_soc = soc_hold.real_soc();  //SOC range 0-100.0 -> 100.00
 
-  // 0x132 (battery_volts) is the DC link. With the contactors OPEN it falls to a few volts while
-  // the cells stay at pack voltage, so publish the stack instead and keep the 0.5-5.0 V fuse
-  // window below off the open link. Every other contactor state keeps 0x132.
+  // 0x132 (battery_volts) is the DC link. Until the contactors are CLOSED it is not the pack: open
+  // it falls to a few volts, during precharge it ramps up from 0. So publish the stack instead and
+  // keep the undervoltage check and the 0.5-5.0 V fuse window below off the link. CLOSED keeps 0x132.
   const bool hvp_fresh = hvp_pack_voltage_seen && hvp_pack_voltage_age_s < HvpPackVoltageFresh_s;
   datalayer_battery->status.voltage_dV =
-      tesla_reported_voltage_dV(battery_contactor == ContactorOpen, battery_volts, HVP_packVoltage, hvp_fresh,
+      tesla_reported_voltage_dV(battery_contactor != ContactorClosed, battery_volts, HVP_packVoltage, hvp_fresh,
                                 datalayer_battery->status.cell_voltages_mV, datalayer_battery->info.number_of_cells);
   if (hvp_fresh) {
     hvp_pack_voltage_age_s++;
