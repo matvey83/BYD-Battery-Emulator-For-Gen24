@@ -103,12 +103,6 @@ Approved mockups: `/workspace/oled-mock/pages6.png` (renderer `render4.py`) and 
 - Grace period: new constant `NO_INVERTER_SAFETY_GRACE_MS 60000` (use `millis64()`). Contactors close at boot as today; the checks marked "after grace" start after it.
 - Debounce: ~5 s unless noted. Opening goes through the existing contactor-closing permission in `comm_contactorcontrol.cpp`. Raise an event for each trip (one new event, or one per cause, implementer's choice).
 
-#### 7a. Checks that run always (inverter detected or not) - separate PR
-
-Ship 7a as its own small upstream draft PR ("Safety: overheat hysteresis"), independent of 7b; it doesn't depend on inverter detection.
-
-1. Over-temperature hysteresis (low priority, small): keep the existing open at max temperature > 50.0 C (`BATTERY_MAXTEMPERATURE`, `EVENT_BATTERY_OVERHEAT` -> FAULT), but only clear it once the max temperature drops to 45.0 C (new constant). Not latched across reboot. Implement as a per-pack static latch in `check_battery_temperatures()`, the same shape as the cell-voltage latches from upstream #3324, so the style matches.
-
 #### 7b. Checks that run only when no inverter is detected
 
 "No inverter detected" includes no inverter selected and a selected inverter that's missing. With an inverter detected, these do nothing.
@@ -125,6 +119,7 @@ Ship 7a as its own small upstream draft PR ("Safety: overheat hysteresis"), inde
 #### Later (Dec 12)
 
 - Discharge only (block charging) when no inverter is detected: charge current above ~2 A for ~3 s opens the contactors. Not needed for now; revisit later, together with a charger exemption for setups that use the emulator's charger support.
+- Over-temperature hysteresis (was 7a, moved Dec 12; its own small PR when picked up): keep the existing open at max temperature > 50.0 C (`BATTERY_MAXTEMPERATURE`, `EVENT_BATTERY_OVERHEAT` -> FAULT), but only clear it once the max temperature drops to 45.0 C (new constant). Not latched across reboot. Implement as a per-pack static latch in `check_battery_temperatures()`, the same shape as the cell-voltage latches from upstream #3324, so the style matches.
 - Settings label (dropped Dec 12): rename "None" to "None (discharge only)" plus a short note under the dropdown. Only worth it once charging is blocked; no UI change in this PR.
 
 - Inverter detection: all 22 CAN protocols set `CAN_inverter_still_alive` (use the existing `inverter_detected` logic in `safety.cpp`); BYD-MODBUS, KOSTAL-RS485 and PYLON-LV-RS485 each have a missing event. Build one shared "inverter alive" helper; no inverter selected = not detected.
