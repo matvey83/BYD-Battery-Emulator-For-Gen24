@@ -1655,25 +1655,21 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
             mux_zero_counter++;
           }
         }
-      } else if (rx_frame.data.u8[1] == 0x02)  // final, partial frame: only 1 cell voltage present
-      {
-        brick_volts = ((rx_frame.data.u8[3] << 8) | rx_frame.data.u8[2]) / 10;
-        datalayer_battery->status.cell_voltages_mV[mux * 3] = brick_volts;
-
-        // This is always the last frame in the sequence, so total cells = mux*3 + 1
-        datalayer_battery->info.number_of_cells = mux * 3 + 1;
-        update_module_grouping();
-      } else if (rx_frame.data.u8[1] == 0x0A && mux == 36)  // final frame of a 110-brick pack: 2 cell voltages
+      } else if (rx_frame.data.u8[1] == 0x02 ||
+                 (rx_frame.data.u8[1] == 0x0A && mux == 36))  // final, partial frame: 1 or 2 cell voltages
       {
         // The status byte holds 2 bits per brick slot, 0b10 = present: 0x2A all 3, 0x02 the first,
-        // 0x00 none (mux 32-35 on a 96-brick pack), so 0x0A is the first two. Inferred, not yet seen on
-        // a real 2021+ S/X (Plaid/Palladium) pack. Limited to mux 36, so no other pack is affected.
-        brick_volts = ((rx_frame.data.u8[3] << 8) | rx_frame.data.u8[2]) / 10;
-        datalayer_battery->status.cell_voltages_mV[mux * 3] = brick_volts;
-        brick_volts = ((rx_frame.data.u8[5] << 8) | rx_frame.data.u8[4]) / 10;
-        datalayer_battery->status.cell_voltages_mV[1 + mux * 3] = brick_volts;
+        // 0x00 none (mux 32-35 on a 96-brick pack), so 0x0A is the first two, the last frame of a
+        // 110-brick pack. 0x0A is inferred, not yet seen on a real 2021+ S/X (Plaid/Palladium) pack,
+        // and limited to mux 36, so no other pack is affected.
+        const uint8_t bricks = rx_frame.data.u8[1] == 0x0A ? 2 : 1;
+        for (uint8_t i = 0; i < bricks; i++) {
+          brick_volts = ((rx_frame.data.u8[3 + 2 * i] << 8) | rx_frame.data.u8[2 + 2 * i]) / 10;
+          datalayer_battery->status.cell_voltages_mV[i + mux * 3] = brick_volts;
+        }
 
-        datalayer_battery->info.number_of_cells = mux * 3 + 2;  // 110
+        // This is always the last frame in the sequence, so total cells = mux*3 + bricks
+        datalayer_battery->info.number_of_cells = mux * 3 + bricks;
         update_module_grouping();
       }
       break;

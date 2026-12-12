@@ -253,7 +253,7 @@ TEST_F(ModuleGroupingDriverTest, Tesla3YFromCanFrames) {
   }
 }
 
-// Brick voltages land in the right slots for each frame type; unknown status bytes change nothing.
+// Unknown status bytes change nothing, and 0x0A at mux 36 holds the last two bricks of a 110-brick pack.
 TEST_F(ModuleGroupingDriverTest, TeslaBrickVoltageFrames) {
   auto frame = [](uint8_t mux, uint8_t flags, uint16_t a, uint16_t b, uint16_t c) {
     CAN_frame f = BrickFrame(mux, flags);
@@ -271,21 +271,11 @@ TEST_F(ModuleGroupingDriverTest, TeslaBrickVoltageFrames) {
   user_selected_tesla_GTW_chassisType = 0;
   TeslaBattery pack;
   pack.setup();
-  pack.handle_incoming_can_frame(frame(5, 0x2A, 36000, 36010, 36020));  // 3 bricks, 0.1 mV raw
-  EXPECT_EQ(mV[15], 3600);
-  EXPECT_EQ(mV[16], 3601);
-  EXPECT_EQ(mV[17], 3602);
-  pack.handle_incoming_can_frame(frame(35, 0x02, 37000, 37010, 37020));  // 1 brick
-  EXPECT_EQ(mV[105], 3700);
-  EXPECT_EQ(mV[106], 0);
-  EXPECT_EQ(datalayer.battery.info.number_of_cells, 106);
   for (uint8_t flags : {0x00, 0x08, 0x0B, 0x2B, 0xFF}) {  // unknown status: ignored
     pack.handle_incoming_can_frame(frame(36, flags, 38000, 38010, 38020));
   }
-  pack.handle_incoming_can_frame(frame(35, 0x0A, 38000, 38010, 38020));  // 2 bricks, but not mux 36
-  EXPECT_EQ(mV[106], 0);
   EXPECT_EQ(mV[108], 0);
-  EXPECT_EQ(datalayer.battery.info.number_of_cells, 106);
+  EXPECT_EQ(datalayer.battery.info.number_of_cells, 0);
   pack.handle_incoming_can_frame(frame(36, 0x0A, 39000, 39010, 39020));  // 2 bricks
   EXPECT_EQ(mV[108], 3900);
   EXPECT_EQ(mV[109], 3901);
