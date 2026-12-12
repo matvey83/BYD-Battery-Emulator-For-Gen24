@@ -1555,25 +1555,16 @@ TEST(TeslaReportedVoltage, OpenWithNothingValidKeepsTheDcLink) {
 // Contactors open with a fresh HVP pack voltage publish that, and a DC link
 // inside the 5-50 dV fuse window does not raise the fuse. Once that reading
 // is older than HvpPackVoltageFresh_s the link is published again and the fuse
-// window is unchanged. A full set of non-zero bricks then replaces the link.
+// window is unchanged. The brick sum is covered by the TeslaReportedVoltage tests.
 TEST_F(TeslaBatteryTest, OpenContactorsReportTheStackVoltage) {
-  struct SavedCells {
-    uint8_t count;
-    uint16_t cells[96];
-    SavedCells() : count(datalayer.battery.info.number_of_cells) {
-      for (int i = 0; i < 96; i++) {
-        cells[i] = datalayer.battery.status.cell_voltages_mV[i];
-      }
-      datalayer.battery.info.number_of_cells = 0;
-    }
-    ~SavedCells() {
+  struct SavedCellCount {
+    uint8_t count = datalayer.battery.info.number_of_cells;
+    ~SavedCellCount() {
       datalayer.battery.info.number_of_cells = count;
-      for (int i = 0; i < 96; i++) {
-        datalayer.battery.status.cell_voltages_mV[i] = cells[i];
-      }
       reset_all_events();
     }
-  } saved_cells;
+  } saved_cell_count;
+  datalayer.battery.info.number_of_cells = 0;  // no bricks, so a stale HVP reading falls back to the link
   reset_all_events();
 
   pack_->handle_incoming_can_frame(BmsStatus(4));  // CLOSED
@@ -1604,21 +1595,6 @@ TEST_F(TeslaBatteryTest, OpenContactorsReportTheStackVoltage) {
     EXPECT_EQ(datalayer.battery.status.voltage_dV, 3889) << second;
     EXPECT_EQ(EventState(EVENT_BATTERY_FUSE), EVENT_STATE_INACTIVE) << second;
   }
-  pack_->update_values();
-  EXPECT_EQ(datalayer.battery.status.voltage_dV, 50);
-  EXPECT_EQ(EventState(EVENT_BATTERY_FUSE), EVENT_STATE_ACTIVE);
-
-  uint32_t sum_mV = 0;
-  for (int i = 0; i < 96; i++) {
-    datalayer.battery.status.cell_voltages_mV[i] = 4051;
-    sum_mV += 4051;
-  }
-  datalayer.battery.info.number_of_cells = 96;
-  pack_->update_values();
-  EXPECT_EQ(datalayer.battery.status.voltage_dV, sum_mV / 100);
-  EXPECT_EQ(EventState(EVENT_BATTERY_FUSE), EVENT_STATE_INACTIVE);
-
-  datalayer.battery.status.cell_voltages_mV[95] = 0;
   pack_->update_values();
   EXPECT_EQ(datalayer.battery.status.voltage_dV, 50);
   EXPECT_EQ(EventState(EVENT_BATTERY_FUSE), EVENT_STATE_ACTIVE);

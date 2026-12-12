@@ -24,12 +24,13 @@ inline bool tesla_cac_plausible(uint32_t min_x10, uint32_t avg_x10, uint32_t max
 inline constexpr int16_t tesla_hvp_pack_voltage_max_dV = 10000;
 
 // Voltage to publish as status.voltage_dV.
-// Contactors not open: hv_bus_dV (0x132, the DC link).
-// Contactors open: HVP_packVoltage if fresh and in range, else the brick sum (sum(mV) / 100,
-// truncated) if every expected brick is non-zero, else hv_bus_dV.
-inline uint16_t tesla_reported_voltage_dV(bool contactors_open, uint16_t hv_bus_dV, int16_t hvp_pack_dV, bool hvp_fresh,
-                                          const uint16_t* cell_mV, uint16_t cell_count) {
-  if (!contactors_open) {
+// use_stack_voltage false (the DC link is the pack): hv_bus_dV (0x132, the DC link).
+// use_stack_voltage true (the DC link is not the pack, e.g. contactors open): HVP_packVoltage if fresh
+// and in range, else the brick sum (sum(mV) / 100, truncated) if every expected brick is non-zero,
+// else hv_bus_dV.
+inline uint16_t tesla_reported_voltage_dV(bool use_stack_voltage, uint16_t hv_bus_dV, int16_t hvp_pack_dV,
+                                          bool hvp_fresh, const uint16_t* cell_mV, uint16_t cell_count) {
+  if (!use_stack_voltage) {
     return hv_bus_dV;
   }
   if (hvp_fresh && hvp_pack_dV > 0 && hvp_pack_dV <= tesla_hvp_pack_voltage_max_dV) {
@@ -911,8 +912,7 @@ class TeslaBattery : public CanBattery {
   int16_t HVP_dcLinkVoltage = 0;
   int16_t HVP_packVoltage = 0;
   // Freshness of HVP_packVoltage: age counts update_values() calls since the last 0x7AA mux 1.
-  bool hvp_pack_voltage_seen = false;
-  uint16_t hvp_pack_voltage_age_s = 0;
+  uint16_t hvp_pack_voltage_age_s = HvpPackVoltageFresh_s;  // starts stale
   int16_t HVP_fcLinkVoltage = 0;
   uint16_t HVP_packContVoltage = 0;
   int16_t HVP_packNegativeV = 0;
