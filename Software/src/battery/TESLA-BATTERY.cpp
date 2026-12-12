@@ -491,16 +491,12 @@ void TeslaBattery::
   soc_hold.update(datalayer_battery->status.CAN_battery_still_alive > 0, battery_index);
   datalayer_battery->status.real_soc = soc_hold.real_soc();  //SOC range 0-100.0 -> 100.00
 
-  // 0x132 (battery_volts) is the DC link. Until the contactors are CLOSED it is not the pack: open
-  // it falls to a few volts, during precharge it ramps up from 0. So publish the stack instead and
-  // keep the undervoltage check and the 0.5-5.0 V fuse window below off the link. CLOSED keeps 0x132.
-  const bool hvp_fresh = hvp_pack_voltage_seen && hvp_pack_voltage_age_s < HvpPackVoltageFresh_s;
+  // 0x132 (battery_volts) is the DC link on the far side of the contactors. Until they are CLOSED it is not the
+  // pack: open it sags to a few volts, during precharge (CLOSING) it ramps up from 0. So publish the brick sum
+  // instead: it is the real pack voltage. Falls back to 0x132 if any brick is still 0 or there are no cells.
   datalayer_battery->status.voltage_dV =
-      tesla_reported_voltage_dV(battery_contactor != ContactorClosed, battery_volts, HVP_packVoltage, hvp_fresh,
+      tesla_reported_voltage_dV(battery_contactor != ContactorClosed, battery_volts,
                                 datalayer_battery->status.cell_voltages_mV, datalayer_battery->info.number_of_cells);
-  if (hvp_fresh) {
-    hvp_pack_voltage_age_s++;
-  }
 
   datalayer_battery->status.current_dA = battery_amps;  //13.0A
 
@@ -554,7 +550,10 @@ void TeslaBattery::
   } else {
     clear_event(EVENT_INTERNAL_OPEN_FAULT, battery_index);
   }
-  //Voltage between 0.5-5.0V, pyrofuse most likely blown
+  // Voltage between 0.5-5.0V: Tesla's internal pyrotechnic fuse (fired in a crash or severe fault,
+  // often blown on salvage packs) leaves only a few volts on the HV output with closed contactors.
+  // 0 dV means no reading yet. Until CLOSED, voltage_dV is the brick sum (see above), so this only
+  // judges the DC link with the contactors closed.
   if (datalayer_battery->status.voltage_dV >= 5 && datalayer_battery->status.voltage_dV <= 50) {
     set_event(EVENT_BATTERY_FUSE, 0, battery_index);
   } else {
@@ -1804,8 +1803,6 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
                           (rx_frame.data.u8[3] & (0xFFU));  //: 24|16@1- (0.1,0) [-3276.8|3276.7] "V"  Receiver
         HVP_fcLinkVoltage = ((rx_frame.data.u8[6] & (0xFFU)) << 8) |
                             (rx_frame.data.u8[5] & (0xFFU));  //: 40|16@1- (0.1,0) [-3276.8|3276.7] "V"  Receiver
-        hvp_pack_voltage_seen = true;
-        hvp_pack_voltage_age_s = 0;
       }
       if (mux == 2) {
         HVP_packContVoltage = ((rx_frame.data.u8[1] & (0xFFU)) << 4) |
