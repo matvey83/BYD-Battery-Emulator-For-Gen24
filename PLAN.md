@@ -119,6 +119,12 @@ Approved mockups: `/workspace/oled-mock/pages6.png` (renderer `render4.py`) and 
 4. BMS says stop, after grace: the battery's allowed discharge power (`max_discharge_power_W`) is 0 for ~5 s: open. Nobody else obeys the BMS limits without an inverter; this catches the pack's own temperature derating and other stop reasons.
 5. Hold for 1-4: stay open while no inverter is detected (no cycling on voltage rebound). Clear only when an inverter is detected AND every cell is within min - `CELL_CRITICAL_MV` to max + `CELL_CRITICAL_MV`, or on reboot.
 
+#### 7c. Settings label (not advertised as a feature)
+
+1. Rename the inverter choice "None" to "None (discharge only)".
+2. When it's selected, show a short note under the dropdown, e.g. "Without inverter communication the emulator applies extra safety checks: contactors open on charge current, cell voltage limits, missing cell or temperature data, or when the battery stops allowing discharge." No wiki/README promotion of non-communicating inverters.
+3. Check: setups with no inverter but a configured charger (the emulator's charger support) must not trip 7b.3; exempt 7b.3 while a charger is configured and active, or confirm none can coexist with "None".
+
 - Inverter detection: all 22 CAN protocols set `CAN_inverter_still_alive` (use the existing `inverter_detected` logic in `safety.cpp`); BYD-MODBUS, KOSTAL-RS485 and PYLON-LV-RS485 each have a missing event. Build one shared "inverter alive" helper; no inverter selected = not detected.
 - Unit tests for every check above, the grace period, the hysteresis, the hold and its clear, and no change in 7b with an inverter present.
 
