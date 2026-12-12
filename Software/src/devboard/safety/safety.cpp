@@ -335,14 +335,36 @@ bool inverter_is_alive() {
   return inverter->heard_from_inverter();
 }
 
+/* How long after boot the selected inverter gets to be heard before the no-inverter protection
+   treats it as absent: as long as the emulator itself gives it before reporting it missing. */
+static uint64_t no_inverter_wait_ms() {
+  uint64_t wait_ms = NO_INVERTER_SAFETY_GRACE_MS;  // Also with no inverter selected
+  if (!inverter) {
+    return wait_ms;
+  }
+  if (inverter->interface_type() == InverterInterfaceType::Can) {
+    if (user_selected_inverter_long_CAN_timeout && wait_ms < 3ULL * CAN_STILL_ALIVE * 1000) {
+      wait_ms = 3ULL * CAN_STILL_ALIVE * 1000;  // The counter runs at a third of the speed
+    }
+    if (inverter->needs_can_startup_grace() && wait_ms < INVERTER_STARTUP_GRACE_MS) {
+      wait_ms = INVERTER_STARTUP_GRACE_MS;
+    }
+  }
+  if (wait_ms < inverter->detection_wait_ms()) {
+    wait_ms = inverter->detection_wait_ms();
+  }
+  return wait_ms;
+}
+
 bool no_inverter_protection_holds_open(uint8_t number) {
   return number >= 1 && number <= 3 && no_inverter_hold[number - 1];
 }
 
 /* With no inverter detected, for example an inverter that does not talk to the emulator, nothing
-   stops it at the cell limits. So once the boot grace has passed, a pack whose lowest cell is at
-   or below its minimum, whose highest cell is at or above its maximum, or that has no cell data,
-   has its contactors opened. They are held open while no inverter is detected, so the rebound of
+   stops it at the cell limits. So once the selected inverter has had its time to be heard (see
+   no_inverter_wait_ms()), a pack whose lowest cell is at or below its minimum, whose highest cell
+   is at or above its maximum, or that has no cell data, has its contactors opened. Before that,
+   only a cell beyond the critical limits opens them, so a slow inverter is not cut off at boot. They are held open while no inverter is detected, so the rebound of
    the cell voltage cannot cycle them, and released only once an inverter is detected and every
    cell is back within the critical limits. With an inverter detected nothing changes. */
 static void check_no_inverter_protection(const DATALAYER_BATTERY_TYPE& pack, bool pack_alive, uint8_t number,
@@ -361,11 +383,18 @@ static void check_no_inverter_protection(const DATALAYER_BATTERY_TYPE& pack, boo
       hold = false;
       clear_event(EVENT_NO_INVERTER_CELL_LIMIT, number);
     }
-  } else if (millis64() >= NO_INVERTER_SAFETY_GRACE_MS) {
-    // TODO: the no-cell-data check could later apply even when an inverter is present
-    const bool low = lowest_mV <= pack.info.min_cell_voltage_mV;
-    const bool high = highest_mV >= pack.info.max_cell_voltage_mV;
-    if (!cell_data || low || high) {
+  } else {
+    bool trip = false;
+    bool low = false;
+    if (millis64() >= no_inverter_wait_ms()) {
+      // TODO: the no-cell-data check could later apply even when an inverter is present
+      low = lowest_mV <= pack.info.min_cell_voltage_mV;
+      trip = !cell_data || low || highest_mV >= pack.info.max_cell_voltage_mV;
+    } else if (cell_data) {  // Still waiting for the inverter: only beyond the critical limits
+      low = lowest_mV < (int32_t)pack.info.min_cell_voltage_mV - CELL_CRITICAL_MV;
+      trip = low || highest_mV > (int32_t)pack.info.max_cell_voltage_mV + CELL_CRITICAL_MV;
+    }
+    if (trip) {
       if (seconds <= NO_INVERTER_TRIP_S) {
         seconds++;
       }

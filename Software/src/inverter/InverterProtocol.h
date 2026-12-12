@@ -1,6 +1,7 @@
 #ifndef INVERTER_PROTOCOL_H
 #define INVERTER_PROTOCOL_H
 
+#include <stdint.h>
 #include <vector>
 
 enum class InverterProtocolType {
@@ -81,6 +82,10 @@ class InverterProtocol {
      safety.cpp and override this only when they refresh that counter without a frame from the
      inverter. */
   virtual bool heard_from_inverter() { return true; }
+
+  /* How long after boot this inverter may take to be heard, when that is longer than the CAN
+     timeouts and the 60 s the no-inverter battery protection waits anyway. 0 = no longer. */
+  virtual uint32_t detection_wait_ms() { return 0; }
 };
 
 extern InverterProtocol* inverter;

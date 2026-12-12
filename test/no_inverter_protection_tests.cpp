@@ -9,8 +9,8 @@
 #include "../Software/src/inverter/INVERTERS.h"
 
 /* With no inverter detected, nothing tells an inverter that does not talk to the emulator to stop
-   at the cell limits. After a 60 s boot grace, a pack out of its cell limits (or without cell data)
-   for about 5 s has its contactors opened, held open while no inverter is detected, and released
+   at the cell limits. After a boot wait (60 s, or longer for an inverter the emulator gives more
+   time), a pack out of its cell limits (or without cell data) for about 5 s has its contactors opened, held open while no inverter is detected, and released
    only once an inverter is detected and every cell is within the critical limits. */
 
 // Globals in safety.cpp with no reset of their own, cleared here as inverter_alive_tests.cpp does
@@ -23,6 +23,7 @@ namespace {
 constexpr uint16_t MIN_CELL_MV = 3000;
 constexpr uint16_t MAX_CELL_MV = 4200;
 constexpr uint64_t AFTER_GRACE_MS = 100000;
+constexpr uint16_t CELL_CRITICAL_MV = 100;  // As in safety.cpp
 
 class NoInverterProtectionTest : public ::testing::Test {
  protected:
@@ -100,6 +101,87 @@ TEST_F(NoInverterProtectionTest, NothingHappensDuringTheBootGrace) {
 
   run_seconds(1);  // 65 s
   EXPECT_FALSE(allowed()) << "5 s after the grace, the pack is opened";
+}
+
+// A selected inverter that has not been heard yet gets as long as the emulator gives it before
+// reporting it missing. Until then only a cell beyond the critical limits opens the contactors.
+static bool held() {
+  return no_inverter_protection_holds_open(1);
+}
+
+static void silent_inverter(InverterProtocolType type) {
+  user_selected_inverter_protocol = type;
+  setup_inverter();
+  ASSERT_NE(inverter, nullptr);
+}
+
+TEST_F(NoInverterProtectionTest, AnSmaInverterGetsItsFiveMinuteStartupGrace) {
+  set_millis64(0);
+  silent_inverter(InverterProtocolType::SmaBydH);
+  datalayer.battery.status.cell_min_voltage_mV = MIN_CELL_MV;  // At the limit from boot on
+
+  run_seconds(300);  // 0 s to 299 s
+  EXPECT_FALSE(held()) << "a slow inverter is not cut off at boot";
+  run_seconds(6);  // 300 s to 305 s
+  EXPECT_TRUE(held());
+}
+
+TEST_F(NoInverterProtectionTest, TheLongCanTimeoutIsWaitedFor) {
+  set_millis64(0);
+  user_selected_inverter_long_CAN_timeout = true;
+  silent_inverter(InverterProtocolType::BydCan);
+  datalayer.battery.status.cell_max_voltage_mV = MAX_CELL_MV;
+
+  run_seconds(180);
+  EXPECT_FALSE(held());
+  run_seconds(6);
+  EXPECT_TRUE(held());
+  user_selected_inverter_long_CAN_timeout = false;
+}
+
+TEST_F(NoInverterProtectionTest, BydModbusGetsFiveWatchdogPeriods) {
+  set_millis64(0);
+  silent_inverter(InverterProtocolType::BydModbus);
+  datalayer.battery.status.cell_min_voltage_mV = MIN_CELL_MV;
+
+  run_seconds(5 * MODBUS_INV_WATCHDOG_DEFAULT_S);
+  EXPECT_FALSE(held());
+  run_seconds(6);
+  EXPECT_TRUE(held());
+}
+
+TEST_F(NoInverterProtectionTest, BeyondTheCriticalLimitOpensWhileWaitingForTheInverter) {
+  set_millis64(10000);
+  silent_inverter(InverterProtocolType::SmaBydH);
+  datalayer.battery.status.cell_min_voltage_mV = MIN_CELL_MV - CELL_CRITICAL_MV - 1;
+
+  run_seconds(5);
+  EXPECT_FALSE(held()) << "debounced like the trip after the wait";
+  run_seconds(1);
+  EXPECT_TRUE(held());
+  EXPECT_EQ(get_event_pointer(EVENT_NO_INVERTER_CELL_LIMIT)->data, MIN_CELL_MV - CELL_CRITICAL_MV - 1);
+
+  datalayer.battery2.status.cell_max_voltage_mV = MAX_CELL_MV + CELL_CRITICAL_MV + 1;  // Too high
+  battery2 = new TestFakeBattery(&datalayer.battery2, CAN_Interface::CAN_NATIVE);
+  battery2->battery_index = 2;
+  battery2_detected = true;
+  run_seconds(6);
+  EXPECT_TRUE(no_inverter_protection_holds_open(2));
+  battery2_detected = false;
+}
+
+TEST_F(NoInverterProtectionTest, AtTheCriticalLimitOrWithoutCellDataItWaitsForTheInverter) {
+  set_millis64(10000);
+  silent_inverter(InverterProtocolType::SmaBydH);
+  datalayer.battery.status.cell_min_voltage_mV = MIN_CELL_MV - CELL_CRITICAL_MV;
+  datalayer.battery.status.cell_max_voltage_mV = MAX_CELL_MV + CELL_CRITICAL_MV;
+  run_seconds(30);
+  EXPECT_FALSE(held());
+
+  datalayer.battery.status.cell_min_voltage_mV = 0;  // The battery may still be starting up too
+  datalayer.battery.status.cell_max_voltage_mV = 0;
+  run_seconds(30);
+  EXPECT_FALSE(held());
 }
 
 TEST_F(NoInverterProtectionTest, LowCellOpensAfterAboutFiveSeconds) {
