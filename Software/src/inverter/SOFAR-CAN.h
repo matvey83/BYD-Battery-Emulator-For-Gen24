@@ -1,5 +1,6 @@
 #ifndef SOFAR_CAN_H
 #define SOFAR_CAN_H
+#include <Arduino.h>
 #include "CanInverterProtocol.h"
 
 class SofarInverter : public CanInverterProtocol {
@@ -11,6 +12,11 @@ class SofarInverter : public CanInverterProtocol {
   void map_can_frame_to_variable(CAN_frame rx_frame);
   static constexpr const char* Name = "Sofar BMS (extended) via CAN";
   bool supports_battery_id() { return true; }
+  // update_values() keeps the shared aliveness counter fed without a frame, so only the inverter's
+  // own inquiries (0x605/0x705) count, with the same 2x timeout they refresh the counter with
+  bool heard_from_inverter() override {
+    return inquiry_seen && (millis() - last_inquiry_millis) < (CAN_STILL_ALIVE * 2 * 1000UL);
+  }
 
  private:
   // State
@@ -18,6 +24,8 @@ class SofarInverter : public CanInverterProtocol {
   unsigned long previousMillis100 = 0;
   unsigned long last_command_millis = 0;
   unsigned long last_35A_sent_millis = 0;
+  bool inquiry_seen = false;
+  unsigned long last_inquiry_millis = 0;
   uint16_t calculated_capacity_AH = 0;
   const char* BatteryType = "BATxEMU";
 

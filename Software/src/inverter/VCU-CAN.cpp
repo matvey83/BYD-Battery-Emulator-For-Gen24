@@ -79,16 +79,12 @@ void VCUInverter::update_values() {  //Called every 1s
 void VCUInverter::map_can_frame_to_variable(CAN_frame rx_frame) {
   switch (rx_frame.ID) {
     case 0x1F2:
-      datalayer.system.status.CAN_inverter_still_alive = CAN_STILL_ALIVE;
-      break;
     case 0x1D4:
-      datalayer.system.status.CAN_inverter_still_alive = CAN_STILL_ALIVE;
-      break;
     case 0x50B:
-      datalayer.system.status.CAN_inverter_still_alive = CAN_STILL_ALIVE;
-      break;
     case 0x50C:
       datalayer.system.status.CAN_inverter_still_alive = CAN_STILL_ALIVE;
+      vcu_seen = true;
+      last_vcu_frame_millis = millis();
       break;
     default:
       break;

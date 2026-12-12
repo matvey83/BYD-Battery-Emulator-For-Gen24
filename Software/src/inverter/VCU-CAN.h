@@ -1,6 +1,7 @@
 #ifndef VCU_CAN_H
 #define VCU_CAN_H
 
+#include <Arduino.h>
 #include "CanInverterProtocol.h"
 
 class VCUInverter : public CanInverterProtocol {
@@ -10,11 +11,18 @@ class VCUInverter : public CanInverterProtocol {
   void transmit_can(unsigned long currentMillis);
   void map_can_frame_to_variable(CAN_frame rx_frame);
   static constexpr const char* Name = "VCU mode: Nissan LEAF battery";
+  // update_values() keeps the shared aliveness counter fed without a frame, so only the VCU's
+  // own frames count, with the normal 60 s timeout
+  bool heard_from_inverter() override {
+    return vcu_seen && (millis() - last_vcu_frame_millis) < (CAN_STILL_ALIVE * 1000UL);
+  }
 
  private:
   unsigned long previousMillis10ms = 0;
   unsigned long previousMillis100ms = 0;
   unsigned long previousMillis500ms = 0;
+  bool vcu_seen = false;
+  unsigned long last_vcu_frame_millis = 0;
   uint16_t remining_gids = 281;
   uint8_t mprun10 = 0;
   uint8_t mprun100 = 0;
