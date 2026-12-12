@@ -2,7 +2,6 @@
 #define MODULE_GROUPING_H
 
 #include <stdint.h>
-#include <stdio.h>
 
 // How a pack's bricks (the entries of cell_voltages_mV, in index order) are
 // grouped into modules. The battery driver fills it, the web pages only read it.
@@ -26,14 +25,6 @@ struct ModuleGrouping {
   uint8_t bricks_in_module[MAX_MODULES] = {};
 
   bool known() const { return module_count > 0; }
-
-  uint16_t brick_total() const {
-    uint16_t total = 0;
-    for (uint8_t i = 0; i < module_count; i++) {
-      total += bricks_in_module[i];
-    }
-    return total;
-  }
 
   static ModuleGrouping from_sizes(const uint8_t* sizes, uint8_t count, uint16_t brick_count) {
     ModuleGrouping g;
@@ -68,19 +59,6 @@ struct ModuleGrouping {
       sizes[i] = bricks_each;
     }
     return from_sizes(sizes, module_count, total_bricks);
-  }
-
-  // Appends the sizes as a JSON array, for example [23,25,25,23]. Out is
-  // anything with += (const char*), such as String or std::string.
-  template <typename Out>
-  void append_json(Out& out) const {
-    out += "[";
-    for (uint8_t i = 0; i < module_count; i++) {
-      char num[8];
-      snprintf(num, sizeof(num), i ? ",%u" : "%u", (unsigned)bricks_in_module[i]);
-      out += num;
-    }
-    out += "]";
   }
 };
 
