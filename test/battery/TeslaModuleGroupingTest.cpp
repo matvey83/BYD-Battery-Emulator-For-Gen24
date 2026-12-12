@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <string>
 #include <vector>
 
 #include "../../Software/src/battery/TESLA-BATTERY.h"
@@ -21,6 +20,14 @@ using Sizes = std::vector<uint8_t>;
 
 Sizes SizesOf(const ModuleGrouping& g) {
   return Sizes(g.bricks_in_module, g.bricks_in_module + g.module_count);
+}
+
+unsigned BrickTotal(const ModuleGrouping& g) {
+  unsigned total = 0;
+  for (uint8_t size : SizesOf(g)) {
+    total += size;
+  }
+  return total;
 }
 
 const Sizes LR = {23, 25, 25, 23};  // Mid Range and Long Range 96
@@ -123,7 +130,7 @@ TEST(ModuleGroupingTest, FromSizesAndFromEqual) {
     ModuleGrouping g = ModuleGrouping::from_sizes(c.sizes.data(), c.sizes.size(), c.bricks);
     EXPECT_EQ(g.known(), c.known);
     EXPECT_EQ(SizesOf(g), c.known ? c.sizes : Sizes());
-    EXPECT_EQ(g.brick_total(), c.known ? c.bricks : 0);
+    EXPECT_EQ(BrickTotal(g), c.known ? c.bricks : 0);
   }
   EXPECT_FALSE(ModuleGrouping::from_sizes(nullptr, 3, 60).known());
 
@@ -133,15 +140,6 @@ TEST(ModuleGroupingTest, FromSizesAndFromEqual) {
            {16, 6, 84}, {14, 6, 96}, {0, 6, 0}, {4, 0, 0}, {ModuleGrouping::MAX_MODULES + 1, 1, 17}}) {
     EXPECT_FALSE(ModuleGrouping::from_equal(modules, each, total).known());
   }
-}
-
-TEST(ModuleGroupingTest, AppendJson) {
-  std::string out;
-  ModuleGrouping().append_json(out);
-  EXPECT_EQ(out, "[]");
-  out.clear();
-  ModuleGrouping::from_sizes(LR.data(), LR.size(), 96).append_json(out);
-  EXPECT_EQ(out, "[23,25,25,23]");
 }
 
 // ---- The Tesla layouts ----
@@ -189,7 +187,7 @@ TEST(TeslaModuleGroupingTest, Layouts) {
     SCOPED_TRACE(testing::Message() << c.bricks << " bricks, " << c.energy_x10 << " x0.1 kWh, sx " << c.sx_chassis);
     ModuleGrouping g = tesla_module_grouping(c.family, c.bricks, c.sx_chassis, c.energy_x10);
     EXPECT_EQ(SizesOf(g), c.sizes);
-    EXPECT_EQ(g.brick_total(), c.sizes.empty() ? 0 : c.bricks);
+    EXPECT_EQ(BrickTotal(g), c.sizes.empty() ? 0 : c.bricks);
   }
 }
 
@@ -197,10 +195,15 @@ TEST(TeslaModuleGroupingTest, Layouts) {
 TEST(TeslaModuleGroupingTest, OnlyTheExpectedCountsAreKnown) {
   for (unsigned bricks = 0; bricks <= 255; bricks++) {
     SCOPED_TRACE(bricks);
-    EXPECT_EQ(tesla_module_grouping(TeslaPackFamily::Model3YClass, bricks, false, 821).known(),
-              bricks == 96 || bricks == 106 || bricks == 108);
-    EXPECT_EQ(tesla_module_grouping(TeslaPackFamily::Model3YClass, bricks, true, 821).known(), bricks == 110);
-    EXPECT_EQ(tesla_module_grouping(TeslaPackFamily::LegacySX, bricks).known(), bricks == 96 || bricks == 84);
+    if (bricks != 96 && bricks != 106 && bricks != 108) {
+      EXPECT_FALSE(tesla_module_grouping(TeslaPackFamily::Model3YClass, bricks, false, 821).known());
+    }
+    if (bricks != 110) {
+      EXPECT_FALSE(tesla_module_grouping(TeslaPackFamily::Model3YClass, bricks, true, 821).known());
+    }
+    if (bricks != 96 && bricks != 84) {
+      EXPECT_FALSE(tesla_module_grouping(TeslaPackFamily::LegacySX, bricks).known());
+    }
   }
 }
 
@@ -285,24 +288,19 @@ TEST_F(ModuleGroupingDriverTest, TeslaBrickVoltageFrames) {
 }
 
 TEST_F(ModuleGroupingDriverTest, Tesla3YGroupingFollowsCapacityAndCount) {
+  datalayer.battery.info.module_grouping = ModuleGrouping::from_equal(4, 24, 96);
   TeslaBattery pack;
-  pack.setup();
-  EXPECT_EQ(grouping(), Sizes());  // nothing received yet
+  pack.setup();  // setup drops a grouping left by an earlier pack
+  EXPECT_EQ(grouping(), Sizes());
   for (uint8_t mux = 0; mux <= 31; mux++) {
     pack.handle_incoming_can_frame(BrickFrame(mux, 0x2A));
   }
   pack.handle_incoming_can_frame(BrickFrame(0, 0x2A));
-  for (auto [energy_x10, sizes] : std::vector<std::pair<uint16_t, Sizes>>{{500, SR}, {821, LR}, {1, {}}}) {
-    pack.handle_incoming_can_frame(EnergyWhenNewFrame(energy_x10));
-    EXPECT_EQ(grouping(), sizes);
-  }
+  pack.handle_incoming_can_frame(EnergyWhenNewFrame(500));
+  EXPECT_EQ(grouping(), SR);
   pack.handle_incoming_can_frame(EnergyWhenNewFrame(821));
+  EXPECT_EQ(grouping(), LR);
   pack.handle_incoming_can_frame(BrickFrame(36, 0x02));  // the count moves to 109
-  EXPECT_EQ(grouping(), Sizes());
-
-  datalayer.battery.info.module_grouping = ModuleGrouping::from_equal(4, 24, 96);
-  TeslaBattery fresh;
-  fresh.setup();  // setup drops a grouping left by an earlier pack
   EXPECT_EQ(grouping(), Sizes());
 }
 

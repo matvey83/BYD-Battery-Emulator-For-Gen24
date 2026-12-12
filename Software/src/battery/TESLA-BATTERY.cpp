@@ -1740,15 +1740,14 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
              (rx_frame.data.u8[3]));  //24|10@1+ (0.1,375) "V" up to 2022.45.15, (1,300) from 2023.2.12
         // Full pack energy when new, 40|10@1+ (0.1,0) kWh, not in the public DBC. Wins over 0x292 whenever plausible.
         const uint16_t new_fw_bol_x10 = ((rx_frame.data.u8[6] & 0x03) << 8) | rx_frame.data.u8[5];
-        bol_0x392_x10 = new_fw_bol_x10;
+        if (bol_0x392_x10 != new_fw_bol_x10) {
+          bol_0x392_x10 = new_fw_bol_x10;
+          update_module_grouping();
+        }
         bol_0x392_seen = true;
         if (energy_x10_plausible_10bit(new_fw_bol_x10)) {
           battery_beginning_of_life = new_fw_bol_x10;
           battery_beginning_of_life_source = SohReferenceNewFw;
-        }
-        if (battery_energy_when_new_x10 != new_fw_bol_x10) {
-          battery_energy_when_new_x10 = new_fw_bol_x10;
-          update_module_grouping();
         }
       }
       if (mux == 0) {
