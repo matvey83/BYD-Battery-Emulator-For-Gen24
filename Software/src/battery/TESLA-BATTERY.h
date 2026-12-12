@@ -21,8 +21,8 @@ inline bool tesla_cac_plausible(uint32_t min_x10, uint32_t avg_x10, uint32_t max
 
 // Voltage to publish as status.voltage_dV.
 // Contactors closed: hv_bus_dV (0x132, the DC link).
-// Contactors open: the brick sum (sum(mV) / 100, truncated) if every expected brick is non-zero,
-// else hv_bus_dV.
+// Any other state (open, precharging, opening): the brick sum (sum(mV) / 100, truncated) if every
+// expected brick is non-zero, else hv_bus_dV.
 inline uint16_t tesla_reported_voltage_dV(bool contactors_open, uint16_t hv_bus_dV, const uint16_t* cell_mV,
                                           uint16_t cell_count) {
   if (!contactors_open || cell_count == 0) {
@@ -155,8 +155,9 @@ class TeslaBattery : public CanBattery {
   static constexpr const char* NameSX = "Tesla Model S/X";
   static constexpr const char* Name3Y = "Tesla Model 3/Y";
 
-  // 0x212 BMS_contactorState OPEN (CLOSED is 4).
+  // 0x212 BMS_contactorState OPEN and CLOSED.
   static constexpr uint8_t ContactorOpen = 1;
+  static constexpr uint8_t ContactorClosed = 4;
 
  private:
   TeslaHtmlRenderer renderer;
