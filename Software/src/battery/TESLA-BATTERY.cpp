@@ -652,15 +652,11 @@ void TeslaBattery::
   datalayer_battery->status.real_soc = soc_hold.real_soc();  //SOC range 0-100.0 -> 100.00
 
   // 0x132 (battery_volts) is the DC link. Until the contactors are CLOSED it is not the pack: open
-  // it falls to a few volts, during precharge it ramps up from 0. So publish the stack instead and
-  // keep the undervoltage check and the 0.5-5.0 V fuse window below off the link. CLOSED keeps 0x132.
-  const bool hvp_fresh = hvp_pack_voltage_seen && hvp_pack_voltage_age_s < HvpPackVoltageFresh_s;
+  // it falls to a few volts, during precharge it ramps up from 0. So publish the brick sum instead
+  // and keep the undervoltage check and the 0.5-5.0 V fuse window below off the link. CLOSED keeps 0x132.
   datalayer_battery->status.voltage_dV =
-      tesla_reported_voltage_dV(battery_contactor != ContactorClosed, battery_volts, HVP_packVoltage, hvp_fresh,
+      tesla_reported_voltage_dV(battery_contactor != ContactorClosed, battery_volts,
                                 datalayer_battery->status.cell_voltages_mV, datalayer_battery->info.number_of_cells);
-  if (hvp_fresh) {
-    hvp_pack_voltage_age_s++;
-  }
 
   datalayer_battery->status.current_dA = battery_amps;  //13.0A
 
@@ -1692,8 +1688,6 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
                           (rx_frame.data.u8[3] & (0xFFU));  //: 24|16@1- (0.1,0) [-3276.8|3276.7] "V"  Receiver
         HVP_fcLinkVoltage = ((rx_frame.data.u8[6] & (0xFFU)) << 8) |
                             (rx_frame.data.u8[5] & (0xFFU));  //: 40|16@1- (0.1,0) [-3276.8|3276.7] "V"  Receiver
-        hvp_pack_voltage_seen = true;
-        hvp_pack_voltage_age_s = 0;
       }
       if (mux == 2) {
         HVP_packContVoltage = ((rx_frame.data.u8[1] & (0xFFU)) << 4) |
