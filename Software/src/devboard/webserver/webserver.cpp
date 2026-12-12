@@ -1869,11 +1869,12 @@ static uint32_t boot_id() {
 static bool render_live(CheckedHtml& content) {
   if (content.reserve(LIVE_RESERVE_BYTES)) {
     /* What the fixed part of the page needs from this render: which button of each pair to show,
-       and which boot served it. */
-    char state[96];
-    snprintf(state, sizeof(state), "<i id='S' hidden data-b='%08lx' data-p='%d' data-e='%d'></i>",
+       which boot served it, and the address to name if the page later loses the emulator. */
+    char state[128];
+    snprintf(state, sizeof(state), "<i id='S' hidden data-b='%08lx' data-p='%d' data-e='%d' data-i='%s'></i>",
              (unsigned long)boot_id(), emulator_pause_request_ON ? 1 : 0,
-             datalayer.system.info.equipment_stop_active ? 1 : 0);
+             datalayer.system.info.equipment_stop_active ? 1 : 0,
+             network_connected() ? WiFi.localIP().toString().c_str() : "");
     content += state;
 
     // Start content block
@@ -2282,9 +2283,29 @@ button:hover{background-color:#3A4A52}
 h2{font-size:1.2em;margin:.3em 0 .5em}
 h4{margin:.6em 0;line-height:1.2}
 #live{cursor:pointer;transition:opacity .2s;-webkit-tap-highlight-color:transparent}
+.off #live,.off #live~button{filter:grayscale(1);opacity:.45}
+#nb{margin:0 6px 12px;padding:14px 16px 12px;border-radius:24px;background:#1e1e1e;border:2px solid #F5CC00;font-weight:bold}
+#nb p{margin:2px 0 6px;font-size:1.15em;color:#F5CC00}
+#nb button{margin:10px 0 6px;padding:10px 28px;font-weight:bold;background:#F5CC00;color:#000}
+#nb button:hover{background:#D9B500}
+#nc,.pl span{font-weight:normal;color:#bbb}
+#nb div{text-align:left;margin:10px 4px 2px;padding:10px 14px 8px;background:#2a2a2a;border-radius:14px;font-weight:normal}
+#nb ol{margin:6px 0 0;padding-left:22px}
+#nb li{margin-bottom:6px;line-height:1.3}
+.pl{display:inline-block;margin:0 0 10px;padding:7px 16px;border-radius:18px;background:#1e1e1e;font-weight:bold;border:2px solid #505E67}
+.pl[hidden]{display:none}
+#ng{border-color:#69c999}
+.sp{display:inline-block;width:10px;height:10px;margin-right:7px;border:2px solid #666;border-top-color:#fff;border-radius:50%;vertical-align:-1px;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
 </style>
 <h2><a href='https://dalathegreat.github.io/Battery-Emulator-Wiki/' target='_blank' rel='noopener' style='color:inherit'>Battery Emulator</a></h2>
-<div id='bxUpd' style='text-align:center'></div><h4 id='note' hidden style='color:#F5CC00'></h4><div id='live'>)html";
+<div id='bxUpd' style='text-align:center'></div><h4 id='note' hidden style='color:#F5CC00'></h4>
+<div id='nk' class='pl' hidden><i class='sp'></i>Checking connection&hellip; <span id='nt'></span></div>
+<div id='ng' class='pl' hidden><span style='color:#69c999'>&#10003;</span> Connected again <span>&middot; updated just now</span></div>
+<div id='nb' hidden><p>&#9888; Can't connect to the emulator</p><span id='nu'></span><br><button onclick='retry()'>Retry</button><br><span id='nc'></span>
+<div><b>If it keeps failing:</b><ol><li>Make sure this phone or computer is on the same Wi-Fi as the emulator.</li>
+<li>Check the emulator's IP address. It may have changed.<span id='ni' style='color:#bbb'></span></li><li>Power-cycle the emulator.</li></ol></div></div>
+<div id='live'>)html";
 
 static const char main_page_buttons[] =
     R"html(</div><button id='P0' hidden onclick="if(confirm('Are you sure you want to pause charging and discharging? This will set the maximum charge and discharge values to zero, preventing any further power flow.')) { PauseBattery(true); }">Pause charge/discharge</button><button id='P1' hidden onclick='PauseBattery(false)'>Resume charge/discharge</button> <button onclick="location='/update'">Perform OTA update</button> <button onclick="location='/settings'">Change Settings</button> <button onclick="location='/advanced'">More Battery/Cell Info</button> <button onclick="location='/canreplay'">CAN tools</button> )html";
@@ -2321,7 +2342,16 @@ fetch('https://api.github.com/repos/dalathegreat/Battery-Emulator/releases/lates
 /* The page script polls /live and swaps it in, instead of reloading the whole page:
    - A hidden tab does not poll at all; it catches up the moment it is shown again.
    - A failed poll keeps what is on screen and retries in 5 s. From the second failure in a row
-     the data is dimmed and the reason shown, so stale numbers never pass for fresh ones.
+     the data is dimmed and the reason shown, so stale numbers never pass for fresh ones. When the
+     emulator could not be reached at all (no answer, or none within the timeout), the reason is a
+     banner instead: the page is grayed out, and the banner gives the time of the last update, a
+     Retry button, a countdown to the next try and what to check. An answer that is an error (busy,
+     low memory) means the emulator is there, so that keeps the one-line note.
+   - Coming back to the page (tab shown again, page restored from the back/forward cache, window
+     focused) checks at once when the data is 15 s old or more, with a 5 s timeout instead of 8 s.
+     "Checking connection" shows meanwhile, and a failure brings up the banner without waiting for
+     a second one, since what is on screen is already old. A success after the banner shows
+     "Connected again" for 3 s.
    - A 403 means the request was refused (password protection off, not from the local network),
      which retrying does not change. Polling stops at once and the reason is shown; showing the
      tab again does not restart it, only a tap or click on the live part or the note does.
@@ -2347,25 +2377,32 @@ function send(u,f){var x=new XMLHttpRequest();x.onload=function(){if(f)f();tick(
 function PauseBattery(p){send('/pause?value='+p)}
 function estop(s){send('/equipmentStop?value='+s)}
 function askReboot(){if(confirm('Are you sure you want to reboot the emulator? NOTE: If emulator is handling contactors, they will open during reboot!'))send('/reboot',function(){R=1})}
-var L=g('live'),N=g('note'),T,B,F=0,R=0,Q=0,M=0,X=0,O=0;
-function clk(){var u=g('utc');if(u)u.textContent=new Date(+new Date+O).toISOString().replace('T',' ').slice(0,19)+' UTC'}
+var L=g('live'),N=g('note'),T,B,F=0,R=0,Q=0,M=0,X=0,O=0,U=+new Date,K=0,Z=0,D=0,I='',G;
+function clk(){var u=g('utc');if(u)u.textContent=new Date(+new Date+O).toISOString().replace('T',' ').slice(0,19)+' UTC';if(D)upd()}
+function ago(){var s=Math.round((new Date-U)/1000);return s<60?s+' s':s<3600?Math.floor(s/60)+' min':Math.floor(s/3600)+' h '+Math.floor(s%3600/60)+' min'}
+function upd(){var d=new Date(U);g('nt').textContent='· last updated '+d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+g('nu').textContent='Last updated '+d.toLocaleTimeString()+' ('+ago()+' ago)';g('ni').textContent=I?' Last known: '+I:'';
+g('nc').innerHTML=Q?'<i class=sp></i>Trying again now&hellip;':Z?'Trying again on its own in '+Math.max(1,Math.ceil((Z-new Date)/1000))+' s':''}
+function mode(m){D=m;g('nk').hidden=m!=1;g('nb').hidden=m!=2;document.body.className=m==2?'off':'';L.style.opacity=m==1?.7:'';if(m)upd()}
 function state(){var s=g('S'),u=g('utc');if(u){O=u.getAttribute('data-t')*1000-new Date;clk()}if(!s)return'';var p=s.getAttribute('data-p')=='1',e=s.getAttribute('data-e')=='1';
-g('P0').hidden=p;g('P1').hidden=!p;g('E0').hidden=e;g('E1').hidden=!e;return s.getAttribute('data-b')}
-function later(ms){clearTimeout(T);T=setTimeout(tick,ms)}
-function tick(){clearTimeout(T);if(document.hidden||X)return;if(Q){Q=2;return}
+I=s.getAttribute('data-i')||I;g('P0').hidden=p;g('P1').hidden=!p;g('E0').hidden=e;g('E1').hidden=!e;return s.getAttribute('data-b')}
+function later(ms){clearTimeout(T);Z=+new Date+ms;T=setTimeout(tick,ms)}
+function tick(){clearTimeout(T);Z=0;if(document.hidden||X)return;if(Q){Q=2;return}
 if(!window.fetch)return location.reload();
-Q=1;M=+new Date;var a=window.AbortController?new AbortController():0,w=a&&setTimeout(function(){a.abort()},8000);
-function end(ms){clearTimeout(w);var q=Q;Q=0;if(!X)later(q>1?0:ms>0?ms:15000)}
+Q=1;M=+new Date;if(D)upd();var a=window.AbortController?new AbortController():0,w=a&&setTimeout(function(){a.abort()},K?5000:8000);
+function end(ms){clearTimeout(w);var q=Q;Q=0;if(!X)later(q>1?0:ms>0?ms:15000);if(D)upd()}
 fetch('/live',{cache:'no-store',signal:a?a.signal:undefined})
 .then(function(r){return r.text().then(function(h){X=r.status==403;if(!r.ok)throw h;return h})})
 .then(function(h){L.innerHTML=h;var b=state();if(B&&b&&b!=B)location.reload();
-B=b||B;F=0;L.style.opacity='';N.hidden=true;return R?3000:15000},
-function(m){if(++F>1||X){L.style.opacity=.5;N.hidden=false;
-N.textContent=X?m:(R?'Waiting for the emulator to restart.':typeof m=='string'&&m||'Emulator not reachable.')+' Retrying...'}
-else L.style.opacity='';return 5000}).then(end,end)}
+B=b||B;U=+new Date;F=0;K=0;N.hidden=true;if(D==2){clearTimeout(G);g('ng').hidden=false;G=setTimeout(function(){g('ng').hidden=true},3000)}mode(0);return R?3000:15000},
+function(m){var k=K,s=typeof m=='string';K=0;if(++F>1||X||k){if(X||R||s){mode(0);L.style.opacity=.5;N.hidden=false;
+N.textContent=X?m:(R?'Waiting for the emulator to restart.':m)+' Retrying...'}else{N.hidden=true;mode(2)}}
+else if(D!=2)mode(0);return 5000}).then(end,end)}
+function retry(){F=F||1;X=0;tick()}
+function back(e){if(document.hidden||X||e.type=='pageshow'&&!e.persisted)return;if(new Date-U<15000){if(!Z&&!Q)tick();return}K=1;if(D!=2)mode(1);tick()}
 L.onclick=N.onclick=function(e){var t=e.target;if(t.closest&&t.closest('a,button,[onclick],.hb')||String(getSelection())||new Date-M<1000)return;
 F=F||1;X=0;L.style.opacity=.7;tick()};
-document.addEventListener('visibilitychange',tick);
+document.addEventListener('visibilitychange',back);addEventListener('pageshow',back);addEventListener('focus',back);
 B=state();later(B?15000:5000);setInterval(clk,1000);
 </script>)html" MAIN_PAGE_UPDATE_CHECK INDEX_HTML_FOOTER;
 
