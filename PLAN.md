@@ -96,7 +96,7 @@ Approved mockups: `/workspace/oled-mock/pages6.png` (renderer `render4.py`) and 
 
 ## Future work (after the Monday Dec 14 freeze)
 
-### 7. Safety: protect battery from over/under-discharge when no inverter is detected (upstream draft PR)
+### 7. Safety: open contactors on cell over-charge or over-discharge when no inverter is detected (upstream draft PR)
 
 - Why: an inverter that doesn't talk to the emulator (e.g. an off-grid/V2L inverter charging a car from a Tesla pack) gets no limits, so the pack can be over-discharged, overcharged or overheated.
 - Generic for all batteries and inverter types, always on, no setting, per battery.
@@ -125,11 +125,7 @@ Ship 7a as its own small upstream draft PR ("Safety: overheat hysteresis"), inde
 #### Later (Dec 12)
 
 - Discharge only (block charging) when no inverter is detected: charge current above ~2 A for ~3 s opens the contactors. Not needed for now; revisit later, together with a charger exemption for setups that use the emulator's charger support.
-
-#### 7c. Settings label (not advertised as a feature)
-
-1. Keep the inverter choice labeled "None" for now; the "(discharge only)" suffix comes with the Later item that blocks charging.
-2. When it's selected, show a short note under the dropdown, e.g. "Without inverter communication the emulator applies extra safety checks: contactors open when a cell voltage limit is reached." No wiki/README promotion of non-communicating inverters.
+- Settings label (dropped Dec 12): rename "None" to "None (discharge only)" plus a short note under the dropdown. Only worth it once charging is blocked; no UI change in this PR.
 
 - Inverter detection: all 22 CAN protocols set `CAN_inverter_still_alive` (use the existing `inverter_detected` logic in `safety.cpp`); BYD-MODBUS, KOSTAL-RS485 and PYLON-LV-RS485 each have a missing event. Build one shared "inverter alive" helper; no inverter selected = not detected.
 - Unit tests for every check above, the grace period, the hysteresis, the hold and its clear, and no change in 7b with an inverter present.
