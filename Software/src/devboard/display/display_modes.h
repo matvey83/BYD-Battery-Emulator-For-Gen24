@@ -342,7 +342,6 @@ struct CellBarLayout {
   uint8_t column[128];
   uint8_t bar_max_px;
   uint8_t bar_base_y;
-  bool brackets;
   uint8_t bracket_count;
   CellBarSpan bracket[ModuleGrouping::MAX_MODULES];
 };
@@ -362,8 +361,7 @@ inline bool layout_cell_bars(const ModuleGrouping& grouping, const uint16_t* mv,
   }
 
   uint16_t gaps = 0;
-  const bool grouped =
-      count <= CELL_BAR_MAX_CELLS && grouping.known() && grouping.module_count >= 2 && grouping.brick_total() == n;
+  const bool grouped = count <= CELL_BAR_MAX_CELLS && grouping.module_count >= 2 && grouping.brick_total() == n;
   if (grouped) {
     gaps = (uint16_t)(grouping.module_count - 1);
     if ((uint16_t)(n + gaps) > 128) {
@@ -371,7 +369,6 @@ inline bool layout_cell_bars(const ModuleGrouping& grouping, const uint16_t* mv,
     }
   }
   if (gaps != 0) {
-    out.brackets = true;
     out.bar_max_px = CELL_BAR_GROUPED_PX;
     out.bar_base_y = CELL_BAR_GROUPED_BASE_Y;
   }
@@ -395,16 +392,6 @@ inline bool layout_cell_bars(const ModuleGrouping& grouping, const uint16_t* mv,
   if (gaps != 0) {
     out.bracket[out.bracket_count++] = CellBarSpan{span_x0, (uint8_t)(x - 1)};
   }
-  return true;
-}
-
-inline bool layout_cell_bars(const ModuleGrouping& grouping, const uint16_t* mv, uint16_t count, uint8_t column[128]) {
-  CellBarLayout layout;
-  if (!layout_cell_bars(grouping, mv, count, layout)) {
-    memset(column, 0, 128);
-    return false;
-  }
-  memcpy(column, layout.column, 128);
   return true;
 }
 

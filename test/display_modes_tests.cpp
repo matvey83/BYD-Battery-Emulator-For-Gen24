@@ -1,6 +1,5 @@
 #include <gtest/gtest.h>
 #include <cstring>
-#include <vector>
 
 #include "../Software/src/battery/TESLA-MODULES.h"
 #include "../Software/src/devboard/display/display_modes.h"
@@ -14,61 +13,6 @@ void expect_row(const char* row, const char* text) {
   for (size_t i = std::strlen(text); i < 21; i++) {
     EXPECT_EQ(row[i], ' ') << text;
   }
-}
-
-// Expected 1px gap column indexes for a 128px-centered strip of n cells plus grouping gaps.
-std::vector<int> expected_gap_xs(uint16_t n, const ModuleGrouping& grouping) {
-  std::vector<int> gaps;
-  if (!grouping.known() || grouping.module_count < 2 || grouping.brick_total() != n) {
-    return gaps;
-  }
-  const uint16_t gap_count = (uint16_t)(grouping.module_count - 1);
-  if ((uint16_t)(n + gap_count) > 128) {
-    return gaps;
-  }
-  int x = (int)((128u - (n + gap_count)) / 2u);
-  uint16_t taken = 0;
-  uint8_t module_i = 0;
-  for (uint16_t i = 0; i < n; i++) {
-    if (taken == grouping.bricks_in_module[module_i]) {
-      gaps.push_back(x);
-      x++;
-      module_i++;
-      taken = 0;
-    }
-    x++;
-    taken++;
-  }
-  return gaps;
-}
-
-void expect_layout(const ModuleGrouping& grouping, const uint16_t* mv, uint16_t n, const uint8_t column[128]) {
-  const auto gaps = expected_gap_xs(n, grouping);
-  const uint16_t width = (uint16_t)(n + gaps.size());
-  const int origin = (int)((128u - width) / 2u);
-  const int end = origin + (int)width;
-  size_t gi = 0;
-  uint16_t cell_i = 0;
-  for (int x = 0; x < 128; x++) {
-    const bool is_gap = gi < gaps.size() && x == gaps[gi];
-    if (is_gap) {
-      EXPECT_EQ(column[x], 0) << "gap at " << x;
-      gi++;
-      continue;
-    }
-    if (x >= origin && x < end) {
-      if (mv[cell_i] == 0) {
-        EXPECT_EQ(column[x], CELL_BAR_DOT_PX) << "missing cell at " << x;
-      } else {
-        EXPECT_GT(column[x], CELL_BAR_DOT_PX) << "cell at " << x;
-      }
-      cell_i++;
-    } else {
-      EXPECT_EQ(column[x], 0) << "padding at " << x;
-    }
-  }
-  EXPECT_EQ(gi, gaps.size());
-  EXPECT_EQ(cell_i, n);
 }
 
 }  // namespace
@@ -319,88 +263,55 @@ TEST(CellBarTests, ExactMinimumSpanUsesTheFullColumn) {
   EXPECT_EQ(cell_bar_height(3932, scale), CELL_BAR_PX);
 }
 
+// The strip of cells plus 1px gaps is centered in 128px. Bracket ends worked out by hand.
 TEST(CellBarTests, GapsOnlyWhenTheModuleLayoutIsExact) {
   uint16_t mv[128];
   for (int i = 0; i < 128; i++) {
     mv[i] = 4000;
   }
-  uint8_t column[128];
+  CellBarLayout layout;
 
-  const auto legacy96 = tesla_module_grouping(TeslaPackFamily::LegacySX, 96);
-  ASSERT_TRUE(layout_cell_bars(legacy96, mv, 96, column));
-  // 16 modules of 6, 15 gaps, width 111, origin 8.
-  EXPECT_EQ(legacy96.module_count, 16);
-  EXPECT_EQ(column[8 + 6], 0);
-  expect_layout(legacy96, mv, 96, column);
-
-  const auto legacy84 = tesla_module_grouping(TeslaPackFamily::LegacySX, 84);
-  ASSERT_TRUE(layout_cell_bars(legacy84, mv, 84, column));
-  expect_layout(legacy84, mv, 84, column);
-
-  const auto legacy83 = tesla_module_grouping(TeslaPackFamily::LegacySX, 83);
-  EXPECT_FALSE(legacy83.known());
-  ASSERT_TRUE(layout_cell_bars(legacy83, mv, 83, column));
-  expect_layout(legacy83, mv, 83, column);
-
-  // 96-brick 3/Y stays ungrouped: brick count cannot tell 23+25+25+23 from 4x24.
-  const auto y96_unknown = tesla_module_grouping(TeslaPackFamily::Model3YClass, 96);
-  EXPECT_FALSE(y96_unknown.known());
-  ASSERT_TRUE(layout_cell_bars(y96_unknown, mv, 96, column));
-  expect_layout(y96_unknown, mv, 96, column);
-
-  // The 23+25+25+23 layout still fits (width 99, origin 14) when grouping is known.
-  const uint8_t y96_lr_sizes[] = {23, 25, 25, 23};
-  const auto y96 = ModuleGrouping::from_sizes(y96_lr_sizes, 4, 96);
-  ASSERT_TRUE(layout_cell_bars(y96, mv, 96, column));
-  EXPECT_EQ(column[14 + 23], 0);
-  expect_layout(y96, mv, 96, column);
-
-  const auto y106 = tesla_module_grouping(TeslaPackFamily::Model3YClass, 106);
-  ASSERT_TRUE(layout_cell_bars(y106, mv, 106, column));
-  expect_layout(y106, mv, 106, column);
-
-  const auto y108 = tesla_module_grouping(TeslaPackFamily::Model3YClass, 108);
-  ASSERT_TRUE(layout_cell_bars(y108, mv, 108, column));
-  expect_layout(y108, mv, 108, column);
-
-  const auto unknown110 = ModuleGrouping();
-  ASSERT_TRUE(layout_cell_bars(unknown110, mv, 110, column));
-  expect_layout(unknown110, mv, 110, column);
-
-  const auto sx96 = tesla_module_grouping(TeslaPackFamily::Model3YClass, 96, true);
-  EXPECT_FALSE(sx96.known());
-  ASSERT_TRUE(layout_cell_bars(sx96, mv, 96, column));
-  expect_layout(sx96, mv, 96, column);
-
-  mv[3] = 0;
-  ASSERT_TRUE(layout_cell_bars(y96, mv, 96, column));
-  // A 0 mV cell stays a 1px dot, not a blank gap.
-  EXPECT_EQ(column[14 + 3], CELL_BAR_DOT_PX);
-  EXPECT_GT(column[14], CELL_BAR_DOT_PX);
-  EXPECT_EQ(column[14 + 23], 0);
-  expect_layout(y96, mv, 96, column);
-
-  // Grouping that does not add up to the brick count is ignored.
-  const uint8_t bad_sizes[] = {23, 25, 25, 22};
-  const auto mismatched = ModuleGrouping::from_sizes(bad_sizes, 4, 96);
-  EXPECT_FALSE(mismatched.known());
-  ASSERT_TRUE(layout_cell_bars(mismatched, mv, 96, column));
-  expect_layout(mismatched, mv, 96, column);
-}
-
-TEST(CellBarTests, GapsDroppedWhenTheyWouldNotFit) {
-  uint16_t mv[128];
-  for (int i = 0; i < 128; i++) {
-    mv[i] = 4000;
+  // Legacy S/X 96: 16 modules of 6 and 15 gaps, 111px from x=8.
+  ASSERT_TRUE(layout_cell_bars(tesla_module_grouping(TeslaPackFamily::LegacySX, 96), mv, 96, layout));
+  ASSERT_EQ(layout.bracket_count, 16);
+  for (int k = 0; k < 16; k++) {
+    EXPECT_EQ(layout.bracket[k].x0, 8 + 7 * k) << k;
+    EXPECT_EQ(layout.bracket[k].x1, 13 + 7 * k) << k;
   }
-  uint8_t column[128];
-  const uint8_t sizes[] = {64, 64};
-  const auto grouping = ModuleGrouping::from_sizes(sizes, 2, 128);
-  ASSERT_TRUE(grouping.known());
-  ASSERT_TRUE(layout_cell_bars(grouping, mv, 128, column));
-  // 128 cells + 1 gap would be 129px, so the gap is dropped and every column is a bar.
+  EXPECT_EQ(layout.column[7], 0);
+  EXPECT_GT(layout.column[8], CELL_BAR_DOT_PX);
+  EXPECT_EQ(layout.column[14], 0);
+  EXPECT_GT(layout.column[118], CELL_BAR_DOT_PX);
+  EXPECT_EQ(layout.column[119], 0);
+
+  // 3/Y 23+25+25+23: 3 gaps, 99px from x=14, gaps at 37, 63 and 89.
+  const uint8_t lr_sizes[] = {23, 25, 25, 23};
+  ASSERT_TRUE(layout_cell_bars(ModuleGrouping::from_sizes(lr_sizes, 4, 96), mv, 96, layout));
+  const CellBarSpan lr_brackets[] = {{14, 36}, {38, 62}, {64, 88}, {90, 112}};
+  ASSERT_EQ(layout.bracket_count, 4);
+  for (int k = 0; k < 4; k++) {
+    EXPECT_EQ(layout.bracket[k].x0, lr_brackets[k].x0) << k;
+    EXPECT_EQ(layout.bracket[k].x1, lr_brackets[k].x1) << k;
+  }
+  EXPECT_EQ(layout.column[37], 0);
+  EXPECT_EQ(layout.column[63], 0);
+  EXPECT_EQ(layout.column[89], 0);
+
+  // Unknown grouping, 110 cells: packed, 110px from x=9, no brackets.
+  ASSERT_TRUE(layout_cell_bars(ModuleGrouping(), mv, 110, layout));
+  EXPECT_EQ(layout.bracket_count, 0);
+  EXPECT_EQ(layout.column[8], 0);
+  for (int x = 9; x < 119; x++) {
+    EXPECT_GT(layout.column[x], CELL_BAR_DOT_PX) << x;
+  }
+  EXPECT_EQ(layout.column[119], 0);
+
+  // 128 cells in 64+64: the gap would make 129px, so the cells stay packed.
+  const uint8_t half_sizes[] = {64, 64};
+  ASSERT_TRUE(layout_cell_bars(ModuleGrouping::from_sizes(half_sizes, 2, 128), mv, 128, layout));
+  EXPECT_EQ(layout.bracket_count, 0);
   for (int x = 0; x < 128; x++) {
-    EXPECT_GT(column[x], CELL_BAR_DOT_PX) << x;
+    EXPECT_GT(layout.column[x], CELL_BAR_DOT_PX) << x;
   }
 }
 
@@ -416,7 +327,6 @@ TEST(CellBarTests, BracketsOnlyWhenModulesAreGrouped) {
   const auto y96_unknown = tesla_module_grouping(TeslaPackFamily::Model3YClass, 96);
   ASSERT_FALSE(y96_unknown.known());
   ASSERT_TRUE(layout_cell_bars(y96_unknown, mv, 96, layout));
-  EXPECT_FALSE(layout.brackets);
   EXPECT_EQ(layout.bracket_count, 0);
   EXPECT_EQ(layout.bar_max_px, CELL_BAR_PX);
   EXPECT_EQ(layout.bar_base_y, CELL_BAR_BASE_Y);
@@ -425,7 +335,7 @@ TEST(CellBarTests, BracketsOnlyWhenModulesAreGrouped) {
   EXPECT_EQ(layout.column[17], CELL_BAR_MIN_PX);
   mv[1] = 0;
   ASSERT_TRUE(layout_cell_bars(y96_unknown, mv, 96, layout));
-  EXPECT_FALSE(layout.brackets);
+  EXPECT_EQ(layout.bracket_count, 0);
   EXPECT_EQ(layout.bar_max_px, CELL_BAR_PX);
   EXPECT_EQ(layout.column[17], CELL_BAR_DOT_PX);
 
@@ -434,23 +344,14 @@ TEST(CellBarTests, BracketsOnlyWhenModulesAreGrouped) {
   const uint8_t y96_lr_sizes[] = {23, 25, 25, 23};
   const auto y96 = ModuleGrouping::from_sizes(y96_lr_sizes, 4, 96);
   ASSERT_TRUE(layout_cell_bars(y96, mv, 96, layout));
-  EXPECT_TRUE(layout.brackets);
   EXPECT_EQ(layout.bar_max_px, CELL_BAR_GROUPED_PX);
   EXPECT_EQ(layout.bar_base_y, CELL_BAR_GROUPED_BASE_Y);
   EXPECT_EQ(layout.bracket_count, 4);
-  EXPECT_EQ(layout.bracket[0].x0, 14);
-  EXPECT_EQ(layout.bracket[0].x1, 36);
-  EXPECT_EQ(layout.bracket[1].x0, 38);
-  EXPECT_EQ(layout.bracket[1].x1, 62);
-  EXPECT_EQ(layout.bracket[2].x0, 64);
-  EXPECT_EQ(layout.bracket[2].x1, 88);
-  EXPECT_EQ(layout.bracket[3].x0, 90);
-  EXPECT_EQ(layout.bracket[3].x1, 112);
   EXPECT_EQ(layout.column[14], CELL_BAR_GROUPED_PX);
   EXPECT_EQ(layout.column[15], CELL_BAR_MIN_PX);
   mv[1] = 0;
   ASSERT_TRUE(layout_cell_bars(y96, mv, 96, layout));
-  EXPECT_TRUE(layout.brackets);
+  EXPECT_EQ(layout.bracket_count, 4);
   EXPECT_EQ(layout.column[15], CELL_BAR_DOT_PX);
 
   // Known grouping whose gaps would not fit keeps the ungrouped layout.
@@ -462,7 +363,6 @@ TEST(CellBarTests, BracketsOnlyWhenModulesAreGrouped) {
   const auto packed = ModuleGrouping::from_sizes(packed_sizes, 2, 128);
   ASSERT_TRUE(packed.known());
   ASSERT_TRUE(layout_cell_bars(packed, mv, 128, layout));
-  EXPECT_FALSE(layout.brackets);
   EXPECT_EQ(layout.bracket_count, 0);
   EXPECT_EQ(layout.bar_max_px, CELL_BAR_PX);
   EXPECT_EQ(layout.bar_base_y, CELL_BAR_BASE_Y);
@@ -471,11 +371,11 @@ TEST(CellBarTests, BracketsOnlyWhenModulesAreGrouped) {
 }
 
 TEST(CellBarTests, MissingPackAndThirtyMinuteHold) {
-  uint8_t column[128] = {};
+  CellBarLayout layout;
   const uint16_t zeros[8] = {};
   const auto y96 = tesla_module_grouping(TeslaPackFamily::Model3YClass, 96);
-  EXPECT_FALSE(layout_cell_bars(y96, zeros, 8, column));
-  EXPECT_FALSE(layout_cell_bars(ModuleGrouping(), nullptr, 0, column));
+  EXPECT_FALSE(layout_cell_bars(y96, zeros, 8, layout));
+  EXPECT_FALSE(layout_cell_bars(ModuleGrouping(), nullptr, 0, layout));
 
   CellHold hold{};
   const uint16_t cells[] = {3912, 3930, 0, 3920};

@@ -587,11 +587,7 @@ static void framebuffer_pixel(uint8_t* frame, int x, int y) {
 
 static void framebuffer_column(uint8_t* frame, int x, uint8_t height, int base_y) {
   for (uint8_t i = 0; i < height; i++) {
-    const int y = base_y - i;
-    if (y < 0) {
-      break;
-    }
-    framebuffer_pixel(frame, x, y);
+    framebuffer_pixel(frame, x, base_y - i);
   }
 }
 
@@ -631,14 +627,12 @@ static void print_cell_bars() {
       framebuffer_column(frame, x, layout.column[x], layout.bar_base_y);
     }
   }
-  if (layout.brackets) {
-    for (uint8_t i = 0; i < layout.bracket_count; i++) {
-      const CellBarSpan span = layout.bracket[i];
-      framebuffer_pixel(frame, span.x0, CELL_BAR_TICK_Y);
-      framebuffer_pixel(frame, span.x1, CELL_BAR_TICK_Y);
-      for (int x = span.x0; x <= span.x1; x++) {
-        framebuffer_pixel(frame, x, CELL_BAR_LINE_Y);
-      }
+  for (uint8_t i = 0; i < layout.bracket_count; i++) {
+    const CellBarSpan span = layout.bracket[i];
+    framebuffer_pixel(frame, span.x0, CELL_BAR_TICK_Y);
+    framebuffer_pixel(frame, span.x1, CELL_BAR_TICK_Y);
+    for (int x = span.x0; x <= span.x1; x++) {
+      framebuffer_pixel(frame, x, CELL_BAR_LINE_Y);
     }
   }
   write_framebuffer(frame);
