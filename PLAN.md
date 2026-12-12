@@ -93,3 +93,33 @@ Approved mockups: `/workspace/oled-mock/pages6.png` (renderer `render4.py`) and 
 
 - For each open PR, measure the flash delta of the `lilygo_2CAN_330` build against its base.
 - For the PRs that grow flash, suggest reductions as numbered lists. No code changes in this step.
+
+## Future work (after the Monday Dec 14 freeze)
+
+### 7. Safety: protect battery from over/under-discharge when no inverter is detected (upstream draft PR)
+
+- Why: an inverter that doesn't talk to the emulator (e.g. an off-grid/V2L inverter charging a car from a Tesla pack) gets no cell limits, so the pack can be over-discharged or overcharged.
+- Generic for all batteries and inverter types, always on, no setting, per battery.
+  1. Boot: contactors close as today. No new checks for the first 60 s (new constant, e.g. `NO_INVERTER_SAFETY_GRACE_MS 60000`, use `millis64()`).
+  2. After the grace period, no inverter detected, and the lowest cell <= `min_cell_voltage_mV` or the highest cell >= `max_cell_voltage_mV` for ~5 s: open the contactors and raise a new event.
+  3. After the grace period, no inverter detected, and no valid cell data (battery CAN not alive, or min/max cell mV is 0): open the contactors. TODO: maybe also apply this when an inverter is present.
+  4. Hold them open while no inverter is detected (no cycling on voltage rebound).
+  5. Clear the hold only when an inverter is detected AND every cell is within min - `CELL_CRITICAL_MV` to max + `CELL_CRITICAL_MV`.
+  6. With an inverter detected, behavior is unchanged.
+- Inverter detection: all 22 CAN protocols set `CAN_inverter_still_alive` (use the existing `inverter_detected` logic in `safety.cpp`); BYD-MODBUS, KOSTAL-RS485 and PYLON-LV-RS485 each have a missing event. Build one shared "inverter alive" helper; no inverter selected = not detected. Act through the existing contactor-closing permission in `comm_contactorcontrol.cpp`.
+- Unit tests for the grace period, the debounced trip, no cell data, the hold, the clear, and no change with an inverter present.
+
+### 8. Heartbeat output for a fail-safe contactor-supply relay
+
+- Why: if the emulator hangs, Tesla pack contactors stay closed (owner's experience), and a plain on/off GPIO can freeze high. A relay in the contactor 12 V supply must drop on power loss, crash, hang, reboot, or fault.
+- Firmware:
+  1. New user setting: enable "Safety relay heartbeat" and choose the GPIO (per board; not a strapping pin, not one latched across reset like `BMS_POWER`).
+  2. Toggle the pin in software from the main control/safety loop (e.g. every 10 ms, ~50 Hz). Do NOT use LEDC/hardware PWM: it keeps running when the CPU hangs.
+  3. Toggle only while healthy: no `EVENT_LEVEL_ERROR` fault, the safety checks (including item 7) allow contactors, and boot has finished. Otherwise hold the pin low and the relay drops.
+  4. Status on the web page (heartbeat on/off and why it stopped). Optional later: a readback input to confirm the relay state.
+- Hardware (owner builds):
+  1. AC-coupled charge pump: GPIO -> 100 nF -> two-diode pump -> RC (~100 ms drop-out) -> gate of a logic-level N-MOSFET with a 100k gate pulldown. Steady high, low, or floating gives 0 V on the gate.
+  2. Alternatives: a retriggerable monostable (74HC123) or an external watchdog IC driving the MOSFET.
+  3. MOSFET drives a normally-open 12 V relay coil (flyback diode) in series with the contactor 12 V supply. Energized = closed, so any failure opens it.
+- Trade-offs: opening under load as a last resort wears contactors; an OTA update or reboot drops the pack; one GPIO needed.
+- Pending: pick GPIO per board; check that the main loop toggles fast enough under Wi-Fi/web load.
