@@ -105,16 +105,16 @@ Approved mockups: `/workspace/oled-mock/pages6.png` (renderer `render4.py`) and 
 
 #### 7a. Checks that run always (inverter detected or not)
 
-1. Over-temperature hysteresis (low priority, small): keep the existing open at max temperature > 50.0 C (`BATTERY_MAXTEMPERATURE`, `EVENT_BATTERY_OVERHEAT` -> FAULT), but only clear it once the max temperature drops to 45.0 C (new constant). Not latched.
+1. Over-temperature hysteresis (low priority, small): keep the existing open at max temperature > 50.0 C (`BATTERY_MAXTEMPERATURE`, `EVENT_BATTERY_OVERHEAT` -> FAULT), but only clear it once the max temperature drops to 45.0 C (new constant). Not latched across reboot. Implement as a per-pack static latch in `check_battery_temperatures()`, the same shape as the cell-voltage latches from upstream #3324, so the style matches.
 
 #### 7b. Checks that run only when no inverter is detected
 
 "No inverter detected" includes no inverter selected and a selected inverter that's missing. With an inverter detected, these do nothing.
 
-1. Cell voltage limits, after grace: lowest cell <= `min_cell_voltage_mV` or highest cell >= `max_cell_voltage_mV` for ~5 s: open the contactors.
+1. Cell voltage limits, after grace: don't compare cell voltages again. Reuse the per-pack latches in `check_cell_voltages()` (`overvoltage_charge_blocked` and, since upstream #3324, `undervoltage_discharge_blocked`, which set at the limit and release `CELL_HYSTERESIS_MV` = 20 mV inside it). Expose them per pack (e.g. a small getter or datalayer flag) and open the contactors when either stays set for ~5 s. One source of truth, same hysteresis.
 2. Discharge only, no grace: charge current above ~2 A for ~3 s: open. Precharge/start-up current is discharge, so it won't trip.
-3. Optional (implement last, drop if it causes false trips): the battery's allowed discharge power (`max_discharge_power_W`) is 0 for ~5 s after grace: open. Catches the pack's own stop reasons; overlaps with 7b.1 and the 50 C cutoff.
-4. Hold for 1-3: stay open while no inverter is detected (no cycling on voltage rebound). Clear only when an inverter is detected AND every cell is within min - `CELL_CRITICAL_MV` to max + `CELL_CRITICAL_MV`, or on reboot.
+3. Optional (implement last, drop if it causes false trips): the battery's allowed discharge power (`max_discharge_power_W`) is 0 for ~5 s after grace: open. Catches the pack's own stop reasons. Overlaps with 7b.1: since #3324 the under-voltage latch zeroes `max_discharge_power_W` too, so a cell at its floor would satisfy both; report it as one trip (cell under-voltage takes precedence) rather than raising two events.
+4. Hold for 1-3: stay open while no inverter is detected (no cycling on voltage rebound). Clear only when an inverter is detected AND both cell latches from 7b.1 are released, or on reboot.
 
 #### Dropped (Dec 11 review)
 
