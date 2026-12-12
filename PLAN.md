@@ -105,25 +105,27 @@ Approved mockups: `/workspace/oled-mock/pages6.png` (renderer `render4.py`) and 
 
 #### 7a. Checks that run always (inverter detected or not)
 
-1. Over-temperature hysteresis: keep the existing open at max temperature > 50.0 C (`BATTERY_MAXTEMPERATURE`, `EVENT_BATTERY_OVERHEAT` -> FAULT), but only clear it once the max temperature drops to 45.0 C (new constant). Not latched.
-2. No valid temperature data after grace: open the contactors. "Valid" = the battery has reported a real temperature (e.g. Tesla's `temperature_seen` after the first 0x332 frame; today it reports 0.0 C until then).
-3. Frozen temperature data: no temperature update for 60 s (reuse the grace constant for consistency) counts as no valid data.
+1. Over-temperature hysteresis (low priority, small): keep the existing open at max temperature > 50.0 C (`BATTERY_MAXTEMPERATURE`, `EVENT_BATTERY_OVERHEAT` -> FAULT), but only clear it once the max temperature drops to 45.0 C (new constant). Not latched.
 
 #### 7b. Checks that run only when no inverter is detected
 
 "No inverter detected" includes no inverter selected and a selected inverter that's missing. With an inverter detected, these do nothing.
 
 1. Cell voltage limits, after grace: lowest cell <= `min_cell_voltage_mV` or highest cell >= `max_cell_voltage_mV` for ~5 s: open the contactors.
-2. No valid cell data, after grace (battery CAN not alive, or min/max cell mV is 0): open. TODO: maybe also apply this when an inverter is present.
-3. Discharge only, no grace: charge current above ~2 A for ~3 s: open. Precharge/start-up current is discharge, so it won't trip.
-4. BMS says stop, after grace: the battery's allowed discharge power (`max_discharge_power_W`) is 0 for ~5 s: open. Nobody else obeys the BMS limits without an inverter; this catches the pack's own temperature derating and other stop reasons.
-5. Hold for 1-4: stay open while no inverter is detected (no cycling on voltage rebound). Clear only when an inverter is detected AND every cell is within min - `CELL_CRITICAL_MV` to max + `CELL_CRITICAL_MV`, or on reboot.
+2. Discharge only, no grace: charge current above ~2 A for ~3 s: open. Precharge/start-up current is discharge, so it won't trip.
+3. Optional (implement last, drop if it causes false trips): the battery's allowed discharge power (`max_discharge_power_W`) is 0 for ~5 s after grace: open. Catches the pack's own stop reasons; overlaps with 7b.1 and the 50 C cutoff.
+4. Hold for 1-3: stay open while no inverter is detected (no cycling on voltage rebound). Clear only when an inverter is detected AND every cell is within min - `CELL_CRITICAL_MV` to max + `CELL_CRITICAL_MV`, or on reboot.
+
+#### Dropped (Dec 11 review)
+
+- No cell data check: the existing battery-missing event (error level, 60 s) already opens the contactors; the 60 s grace covers 0 mV at boot.
+- No valid / frozen temperature checks: would need per-driver "temperature seen/updated" plumbing across 40+ batteries for a rare case; battery-missing covers a silent battery.
 
 #### 7c. Settings label (not advertised as a feature)
 
 1. Rename the inverter choice "None" to "None (discharge only)".
-2. When it's selected, show a short note under the dropdown, e.g. "Without inverter communication the emulator applies extra safety checks: contactors open on charge current, cell voltage limits, missing cell or temperature data, or when the battery stops allowing discharge." No wiki/README promotion of non-communicating inverters.
-3. Check: setups with no inverter but a configured charger (the emulator's charger support) must not trip 7b.3; exempt 7b.3 while a charger is configured and active, or confirm none can coexist with "None".
+2. When it's selected, show a short note under the dropdown, e.g. "Without inverter communication the emulator applies extra safety checks: contactors open on charge current or when a cell voltage limit is reached." No wiki/README promotion of non-communicating inverters.
+3. Check: setups with no inverter but a configured charger (the emulator's charger support) must not trip 7b.2; exempt 7b.2 while a charger is configured and active, or confirm none can coexist with "None".
 
 - Inverter detection: all 22 CAN protocols set `CAN_inverter_still_alive` (use the existing `inverter_detected` logic in `safety.cpp`); BYD-MODBUS, KOSTAL-RS485 and PYLON-LV-RS485 each have a missing event. Build one shared "inverter alive" helper; no inverter selected = not detected.
 - Unit tests for every check above, the grace period, the hysteresis, the hold and its clear, and no change in 7b with an inverter present.
