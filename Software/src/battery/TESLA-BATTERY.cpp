@@ -648,9 +648,9 @@ void TeslaBattery::
   soc_hold.update(datalayer_battery->status.CAN_battery_still_alive > 0, battery_index);
   datalayer_battery->status.real_soc = soc_hold.real_soc();  //SOC range 0-100.0 -> 100.00
 
-  // 0x132 (battery_volts) is the DC link. Until the contactors are CLOSED it is not the pack: open
-  // it falls to a few volts, during precharge it ramps up from 0. So publish the brick sum instead
-  // and keep the undervoltage check and the 0.5-5.0 V fuse window below off the link. CLOSED keeps 0x132.
+  // Until the contactors are CLOSED, 0x132 (battery_volts) is the DC link on the far side of the
+  // contactors: open it sags to a few volts, during precharge it ramps up from 0. Publish the brick
+  // sum instead: it is the real pack voltage. Falls back to 0x132 if any brick is still 0 or there are no cells.
   datalayer_battery->status.voltage_dV =
       tesla_reported_voltage_dV(battery_contactor != ContactorClosed, battery_volts,
                                 datalayer_battery->status.cell_voltages_mV, datalayer_battery->info.number_of_cells);
@@ -707,7 +707,10 @@ void TeslaBattery::
   } else {
     clear_event(EVENT_INTERNAL_OPEN_FAULT, battery_index);
   }
-  //Voltage between 0.5-5.0V, pyrofuse most likely blown
+  // Voltage between 0.5-5.0V: Tesla's internal pyrotechnic fuse (fired in a crash or severe fault,
+  // often blown on salvage packs) leaves only a few volts on the HV output with closed contactors.
+  // 0 dV means no reading yet. While open, voltage_dV is the brick sum (see above), so this only
+  // judges the DC link when the contactors are not open.
   if (datalayer_battery->status.voltage_dV >= 5 && datalayer_battery->status.voltage_dV <= 50) {
     set_event(EVENT_BATTERY_FUSE, 0, battery_index);
   } else {

@@ -257,7 +257,7 @@ class TeslaBatteryTest : public ::testing::Test {
     contactor_control_enabled = saved_contactor_control_;
     // The open-contactor test writes cells into the shared datalayer
     datalayer.battery.info.number_of_cells = 0;
-    std::fill_n(datalayer.battery.status.cell_voltages_mV, 96, 0);
+    std::fill_n(datalayer.battery.status.cell_voltages_mV, MAX_AMOUNT_CELLS, 0);
     reset_all_events();
   }
 
@@ -1533,8 +1533,8 @@ TEST(TeslaReportedVoltage, OnlyOpenContactorsWithAllBricksUseTheirSum) {
   EXPECT_EQ(tesla_reported_voltage_dV(true, 85, cells, 0), 85);
 }
 
-// The helper fed by the real frames. With the contactors open the 85 dV link would sit just
-// above the 5-50 dV fuse window, and one brick at 0 must put the fuse event back.
+// The helper fed by the real frames. Open, the 50 dV link is inside the fuse window, so one brick
+// at 0 must fall back to it and bring the fuse event back.
 TEST_F(TeslaBatteryTest, OpenContactorsReportTheStackVoltage) {
   reset_all_events();
   pack_->handle_incoming_can_frame(HvBus(38850, 0));
