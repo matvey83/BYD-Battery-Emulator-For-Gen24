@@ -14,6 +14,7 @@
 #include "../network/network_status.h"
 #include "../utils/events.h"
 #include "../utils/logging.h"
+#include "display_events.h"
 #include "fonts.h"
 #include "ssd130x_init.h"
 
@@ -409,11 +410,11 @@ int scroll_x = 0;
 static void print_events(int row, int count) {
   char buf[22];
 
-  // Collect all events
+  // Collect the events that are still active, plus the reset cause
   order_events.clear();
   for (int i = 0; i < EVENT_NOF_EVENTS; i++) {
     auto event_pointer = get_event_pointer((EVENTS_ENUM_TYPE)i);
-    if (event_pointer->occurences > 0 && event_pointer->level > EVENT_LEVEL_INFO) {
+    if (oled_shows_event((EVENTS_ENUM_TYPE)i, *event_pointer)) {
       order_events.push_back({static_cast<EVENTS_ENUM_TYPE>(i), event_pointer});
     }
   }
