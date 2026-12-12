@@ -25,8 +25,8 @@
 #include "driver/i2c_master.h"
 #include "esp_err.h"
 #include "esp_log.h"
-#include "esp_task_wdt.h"
 #include "esp_system.h"
+#include "esp_task_wdt.h"
 #include "freertos/FreeRTOS.h"
 
 #define I2C_MASTER_FREQ_HZ 400000  // 400 kHz; reliable for SSD1306 and SSD1309
@@ -683,10 +683,17 @@ static void framebuffer_text(uint8_t* frame, int x, const char* str) {
   }
 }
 
-static void framebuffer_column(uint8_t* frame, int x, uint8_t height) {
+static void framebuffer_pixel(uint8_t* frame, int x, int y) {
+  frame[(y / 8) * 128 + x] |= (uint8_t)(1u << (y % 8));
+}
+
+static void framebuffer_column(uint8_t* frame, int x, uint8_t height, int base_y) {
   for (uint8_t i = 0; i < height; i++) {
-    const int y = 63 - i;
-    frame[(y / 8) * 128 + x] |= (uint8_t)(1u << (y % 8));
+    const int y = base_y - i;
+    if (y < 0) {
+      break;
+    }
+    framebuffer_pixel(frame, x, y);
   }
 }
 
@@ -704,15 +711,16 @@ static void print_cell_bars() {
   if (count > MAX_AMOUNT_CELLS) {
     count = MAX_AMOUNT_CELLS;
   }
-  const bool draw = cell_hold_step(hold, live, datalayer.battery.status.cell_voltages_mV, count, millis());
+  const bool draw = cell_hold_step(hold, live, datalayer.battery.info.module_grouping,
+                                   datalayer.battery.status.cell_voltages_mV, count, millis());
 
   // Static: the connectivity task stack is 4 KB, and a full frame is 1 KB.
   static uint8_t frame[1024];
   memset(frame, 0, sizeof frame);
-  uint8_t column[128];
+  CellBarLayout layout;
   const CellScale scale = cell_voltage_scale(hold.mv, hold.count);
   char header[22];
-  if (!draw || !layout_cell_bars(hold.mv, hold.count, column) ||
+  if (!draw || !layout_cell_bars(hold.grouping, hold.mv, hold.count, layout) ||
       !format_cell_header(header, scale.min_mV, scale.max_mV)) {
     framebuffer_text(frame, 0, "no cell data");
     write_framebuffer(frame);
@@ -721,8 +729,18 @@ static void print_cell_bars() {
 
   framebuffer_text(frame, 0, header);
   for (int x = 0; x < 128; x++) {
-    if (column[x] != 0) {
-      framebuffer_column(frame, x, column[x]);
+    if (layout.column[x] != 0) {
+      framebuffer_column(frame, x, layout.column[x], layout.bar_base_y);
+    }
+  }
+  if (layout.brackets) {
+    for (uint8_t i = 0; i < layout.bracket_count; i++) {
+      const CellBarSpan span = layout.bracket[i];
+      framebuffer_pixel(frame, span.x0, CELL_BAR_TICK_Y);
+      framebuffer_pixel(frame, span.x1, CELL_BAR_TICK_Y);
+      for (int x = span.x0; x <= span.x1; x++) {
+        framebuffer_pixel(frame, x, CELL_BAR_LINE_Y);
+      }
     }
   }
   write_framebuffer(frame);
@@ -832,7 +850,7 @@ void update_display() {
 
   static bool first_paint = true;
   if (first_paint) {
-    OLED_LOG("first-paint begin path=%s", mode == DisplayMode::Health      ? "health"
+    OLED_LOG("first-paint begin path=%s", mode == DisplayMode::Health     ? "health"
                                           : mode == DisplayMode::CellBars ? "cell-bars"
                                                                           : "status-pages");
     oled_trace_begin();
