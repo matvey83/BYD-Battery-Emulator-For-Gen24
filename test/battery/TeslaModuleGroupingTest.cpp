@@ -176,6 +176,10 @@ TEST(TeslaModuleGroupingTest, Layouts) {
       {M3Y, 106, false, 821, {25, 28, 28, 25}},
       {M3Y, 108, false, 0, {26, 28, 28, 26}},
       {M3Y, 108, true, 0, {}},
+      // 2021+ S/X Plaid/Palladium 5x22, on the S/X chassis only
+      {M3Y, 110, true, 0, Sizes(5, 22)},
+      {M3Y, 110, false, 0, {}},
+      {M3Y, 110, false, 821, {}},
       // Legacy S/X 2012-2020, from the brick count alone
       {SX, 96, false, 0, Sizes(16, 6)},
       {SX, 96, false, 821, Sizes(16, 6)},
@@ -189,12 +193,13 @@ TEST(TeslaModuleGroupingTest, Layouts) {
   }
 }
 
-// Every other brick count stays ungrouped, 110 (Plaid/Palladium 5x22) included.
+// Every other brick count stays ungrouped.
 TEST(TeslaModuleGroupingTest, OnlyTheExpectedCountsAreKnown) {
   for (unsigned bricks = 0; bricks <= 255; bricks++) {
     SCOPED_TRACE(bricks);
     EXPECT_EQ(tesla_module_grouping(TeslaPackFamily::Model3YClass, bricks, false, 821).known(),
               bricks == 96 || bricks == 106 || bricks == 108);
+    EXPECT_EQ(tesla_module_grouping(TeslaPackFamily::Model3YClass, bricks, true, 821).known(), bricks == 110);
     EXPECT_EQ(tesla_module_grouping(TeslaPackFamily::LegacySX, bricks).known(), bricks == 96 || bricks == 84);
   }
 }
@@ -205,41 +210,88 @@ TEST_F(ModuleGroupingDriverTest, Tesla3YFromCanFrames) {
   struct Case {
     uint16_t chassis;     // user_selected_tesla_GTW_chassisType: 0 S, 1 X, 2 Model 3, 3 Model Y
     uint8_t last_mux;     // last 0x401 page
-    bool short_last;      // last page holds 1 brick (flags 0x02) instead of 3 (0x2A)
+    uint8_t last_flags;   // status of the last page: 0x2A 3 bricks, 0x02 1 brick, 0x0A 2 bricks
     uint16_t energy_x10;  // 0x392 capacity when new, 0 = not sent
     uint8_t cells;
     Sizes sizes;
   };
   const std::vector<Case> cases = {
-      {2, 31, false, 0, 96, {}},
-      {2, 31, false, 821, 96, LR},
-      {3, 31, false, 821, 96, LR},
-      {2, 31, false, 620, 96, LR},
-      {2, 31, false, 500, 96, SR},
-      {2, 31, false, 1023, 96, {}},
-      {2, 35, true, 0, 106, {25, 28, 28, 25}},
-      {2, 35, false, 0, 108, {26, 28, 28, 26}},
-      {2, 36, true, 0, 109, {}},
-      {2, 36, false, 0, 111, {}},
-      {0, 31, false, 821, 96, {}},
-      {1, 35, false, 821, 108, {}},  // 2021+ S/X is not grouped
+      {2, 31, 0x2A, 0, 96, {}},
+      {2, 31, 0x2A, 821, 96, LR},
+      {3, 31, 0x2A, 821, 96, LR},
+      {2, 31, 0x2A, 620, 96, LR},
+      {2, 31, 0x2A, 500, 96, SR},
+      {2, 31, 0x2A, 1023, 96, {}},
+      {2, 35, 0x02, 0, 106, {25, 28, 28, 25}},
+      {2, 35, 0x2A, 0, 108, {26, 28, 28, 26}},
+      {2, 36, 0x02, 0, 109, {}},
+      {2, 36, 0x2A, 0, 111, {}},
+      {0, 31, 0x2A, 821, 96, {}},
+      {1, 35, 0x2A, 821, 108, {}},  // 2021+ S/X: only 110 is grouped
+      {0, 36, 0x0A, 0, 110, Sizes(5, 22)},
+      {1, 36, 0x0A, 821, 110, Sizes(5, 22)},
+      {2, 36, 0x0A, 0, 110, {}},  // 110 on a 3/Y chassis is not grouped
+      {0, 35, 0x0A, 0, 0, {}},    // a 2-brick frame anywhere but mux 36 is ignored
   };
   for (const Case& c : cases) {
     SCOPED_TRACE(testing::Message() << "chassis " << c.chassis << ", " << int(c.cells) << " bricks, " << c.energy_x10);
     user_selected_tesla_GTW_chassisType = c.chassis;
+    datalayer.battery.info.number_of_cells = 0;
     TeslaBattery pack;
     pack.setup();
-    for (uint8_t mux = 0; mux < c.last_mux || (mux == c.last_mux && !c.short_last); mux++) {
+    const bool full = c.last_flags == 0x2A;
+    for (uint8_t mux = 0; mux < c.last_mux || (mux == c.last_mux && full); mux++) {
       pack.handle_incoming_can_frame(BrickFrame(mux, 0x2A));
     }
-    // A full scan then the second mux-0 frame publishes the count; a short last frame publishes it directly.
-    pack.handle_incoming_can_frame(c.short_last ? BrickFrame(c.last_mux, 0x02) : BrickFrame(0, 0x2A));
+    // A full scan then the second mux-0 frame publishes the count; a partial last frame publishes it directly.
+    pack.handle_incoming_can_frame(full ? BrickFrame(0, 0x2A) : BrickFrame(c.last_mux, c.last_flags));
     if (c.energy_x10) {
       pack.handle_incoming_can_frame(EnergyWhenNewFrame(c.energy_x10));
     }
     EXPECT_EQ(datalayer.battery.info.number_of_cells, c.cells);
     EXPECT_EQ(grouping(), c.sizes);
   }
+}
+
+// Brick voltages land in the right slots for each frame type; unknown status bytes change nothing.
+TEST_F(ModuleGroupingDriverTest, TeslaBrickVoltageFrames) {
+  auto frame = [](uint8_t mux, uint8_t flags, uint16_t a, uint16_t b, uint16_t c) {
+    CAN_frame f = BrickFrame(mux, flags);
+    const uint16_t raw[3] = {a, b, c};
+    for (int i = 0; i < 3; i++) {
+      f.data.u8[2 + 2 * i] = raw[i] & 0xFF;
+      f.data.u8[3 + 2 * i] = raw[i] >> 8;
+    }
+    return f;
+  };
+  auto& mV = datalayer.battery.status.cell_voltages_mV;
+  for (auto& v : mV) {
+    v = 0;
+  }
+  user_selected_tesla_GTW_chassisType = 0;
+  TeslaBattery pack;
+  pack.setup();
+  pack.handle_incoming_can_frame(frame(5, 0x2A, 36000, 36010, 36020));  // 3 bricks, 0.1 mV raw
+  EXPECT_EQ(mV[15], 3600);
+  EXPECT_EQ(mV[16], 3601);
+  EXPECT_EQ(mV[17], 3602);
+  pack.handle_incoming_can_frame(frame(35, 0x02, 37000, 37010, 37020));  // 1 brick
+  EXPECT_EQ(mV[105], 3700);
+  EXPECT_EQ(mV[106], 0);
+  EXPECT_EQ(datalayer.battery.info.number_of_cells, 106);
+  for (uint8_t flags : {0x00, 0x08, 0x0B, 0x2B, 0xFF}) {  // unknown status: ignored
+    pack.handle_incoming_can_frame(frame(36, flags, 38000, 38010, 38020));
+  }
+  pack.handle_incoming_can_frame(frame(35, 0x0A, 38000, 38010, 38020));  // 2 bricks, but not mux 36
+  EXPECT_EQ(mV[106], 0);
+  EXPECT_EQ(mV[108], 0);
+  EXPECT_EQ(datalayer.battery.info.number_of_cells, 106);
+  pack.handle_incoming_can_frame(frame(36, 0x0A, 39000, 39010, 39020));  // 2 bricks
+  EXPECT_EQ(mV[108], 3900);
+  EXPECT_EQ(mV[109], 3901);
+  EXPECT_EQ(mV[110], 0);
+  EXPECT_EQ(datalayer.battery.info.number_of_cells, 110);
+  EXPECT_EQ(grouping(), Sizes(5, 22));
 }
 
 TEST_F(ModuleGroupingDriverTest, Tesla3YGroupingFollowsCapacityAndCount) {
