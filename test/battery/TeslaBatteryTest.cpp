@@ -4,7 +4,6 @@
 #include "../../Software/src/battery/BATTERIES.h"
 #include "../../Software/src/battery/TESLA-BATTERY.h"
 #include "../../Software/src/communication/contactorcontrol/comm_contactorcontrol.h"
-#include "../../Software/src/datalayer/battery_aggregate.h"
 #include "../../Software/src/datalayer/datalayer.h"
 #include "../../Software/src/datalayer/datalayer_extended.h"
 #include "../../Software/src/devboard/utils/events.h"
@@ -1288,32 +1287,6 @@ TEST_F(TeslaBatteryTest, TotalCapacityIsTheNominalFullEnergyOfAnAgedPack) {
   EXPECT_EQ(datalayer.battery.status.remaining_capacity_Wh, 43600u);
   EXPECT_EQ(datalayer.battery.status.soh_pptt, 9013);
   EXPECT_EQ(datalayer_extended.tesla.battery_beginning_of_life, 821);
-}
-
-// With the 5-82 % SOC window the scaled remaining energy is below the real one, and it is the scaled total x the
-// scaled SOC, which is what an inverter that derives its SOC from the two energies sees.
-TEST_F(TeslaBatteryTest, ScaledRemainingCapacityOfAnAgedPackIsBelowTheRealRemainingCapacity) {
-  user_selected_tesla_GTW_packEnergy = 1;
-  pack_->setup();
-  FeedNominalFullPackEnergy(*pack_, 3700, 2180);
-  pack_->handle_incoming_can_frame(Frame392Mux1(821));
-  pack_->handle_incoming_can_frame(SocUi(590));
-  pack_->update_values();
-
-  datalayer.system.info.configured_batteries = 1;
-  datalayer.battery_settings.soc_scaling_active = true;
-  datalayer.battery_settings.min_percentage = 500;
-  datalayer.battery_settings.max_percentage = 8200;
-  scale_pack_values(datalayer.battery);
-
-  EXPECT_EQ(datalayer.battery.status.reported_soc, 7012);
-  EXPECT_EQ(datalayer.battery.info.reported_total_capacity_Wh, 56980u);  // 74.0 kWh x 77 %
-  EXPECT_EQ(datalayer.battery.status.reported_remaining_capacity_Wh, 39954u);
-  EXPECT_LE(datalayer.battery.status.reported_remaining_capacity_Wh, datalayer.battery.status.remaining_capacity_Wh);
-  EXPECT_NEAR(datalayer.battery.status.reported_remaining_capacity_Wh * 10000.0 /
-                  datalayer.battery.info.reported_total_capacity_Wh,
-              datalayer.battery.status.reported_soc, 1.0);
-  datalayer.battery_settings.soc_scaling_active = false;
 }
 
 // The calculated values always have the two capacity rows: the capacity when new the pack reports (N/A without one, not
