@@ -126,7 +126,7 @@ Approved mockups: `/workspace/oled-mock/pages6.png` (renderer `render4.py`) and 
 
 #### 7c. Settings label (not advertised as a feature)
 
-1. Rename the inverter choice "None" to "None (discharge only)".
+1. Keep the inverter choice labeled "None" for now; the "(discharge only)" suffix comes with the Later item that blocks charging.
 2. When it's selected, show a short note under the dropdown, e.g. "Without inverter communication the emulator applies extra safety checks: contactors open when a cell voltage limit is reached." No wiki/README promotion of non-communicating inverters.
 
 - Inverter detection: all 22 CAN protocols set `CAN_inverter_still_alive` (use the existing `inverter_detected` logic in `safety.cpp`); BYD-MODBUS, KOSTAL-RS485 and PYLON-LV-RS485 each have a missing event. Build one shared "inverter alive" helper; no inverter selected = not detected.
