@@ -42,7 +42,9 @@ void append_uint(String& out, unsigned value, const char* suffix) {
    not read yet are left out of both), n = cells configured, a = the pack reports balancing active,
    p = the pack reports balancing pending. A BMS can flag cells for balancing long before it
    actually bleeds them; while the aggregate status reports that waiting state, the page labels the
-   flagged bars as pending instead. The same text goes into the page and answers its polls. */
+   flagged bars as pending instead. m = bricks per module, left out unless the battery integration
+   knows the grouping (see module_grouping.h). The same text goes into the page and answers its
+   polls. */
 void append_cell_json(String& out, const DATALAYER_BATTERY_TYPE& pack) {
   const uint8_t cells = pack.info.number_of_cells;
   const char* separator = "";
@@ -69,7 +71,12 @@ void append_cell_json(String& out, const DATALAYER_BATTERY_TYPE& pack) {
   append_uint(out, cells, ",\"a\":");
   out += (pack.status.balancing_status == BALANCING_STATUS_ACTIVE) ? "1" : "0";
   out += ",\"p\":";
-  out += (pack.status.balancing_status == BALANCING_STATUS_BLOCKED) ? "1}" : "0}";
+  out += (pack.status.balancing_status == BALANCING_STATUS_BLOCKED) ? "1" : "0";
+  if (pack.info.module_grouping.known()) {
+    out += ",\"m\":";
+    pack.info.module_grouping.append_json(out);
+  }
+  out += "}";
 }
 
 // Page chrome. The More Battery Info link carries location.search along, so the pack selected here
@@ -83,6 +90,18 @@ const char page_head[] = INDEX_HTML_SUBPAGE_STYLE
 .row{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px;margin:10px 0}
 #val,.lgd{font-weight:700}
 .lgd{padding:2px 8px;border:1px solid transparent;border-radius:4px}
+#graph.grouped{align-items:stretch;height:auto;overflow-x:auto;padding:0 0 6px}
+#graph.grouped .gap{flex:0 0 10px;border:none}
+.mod{display:flex;flex-direction:column;min-width:0;container-type:inline-size}
+.modbars{display:flex;align-items:flex-end;height:200px;width:100%}
+#graph.grouped .bar{flex:1 1 0;min-width:2px;box-sizing:border-box}
+.bracket{margin-top:4px;height:8px;border:2px solid #8ecae6;border-top:none;border-radius:0 0 2px 2px;box-sizing:border-box}
+.mlbl{text-align:center;font-size:12px;font-size:clamp(9px,2.2cqi,12px);font-weight:700;color:#8ecae6;line-height:15px;margin:2px 0 0;white-space:nowrap;overflow:hidden}
+.mdelta{display:block;font-size:10px;font-size:clamp(8px,1.8cqi,10px);font-weight:700;color:#c5c5c5;line-height:13px;margin:0 0 2px;white-space:nowrap;overflow:hidden}
+.mod.yellow .mlbl,.mod.yellow .mdelta{color:#e8c547}
+.mod.red .mlbl,.mod.red .mdelta{color:#ff7a7a}
+.mod.yellow .bracket{border-color:#c4a63a}
+.mod.red .bracket{border-color:#c45c5c}
 </style>)html" INDEX_HTML_NAV_START
     R"html(<button onclick="location.href='/advanced'+location.search">More Battery Info</button>)html" INDEX_HTML_NAV_END
     R"html(
@@ -120,37 +139,75 @@ const char panel[] =
 // scrollWidth still spans all of them when 192 bars overflow a phone screen. Table cells select on
 // a tap or a mouse hover, so a swipe that scrolls the table does not move the selection.
 //
+// When the pack reports its module grouping (m) and the modules add up to exactly the cells drawn,
+// each module is a .mod column: the bars, a bracket, an M# label, and the module's max-min
+// imbalance in mV (yellow above 10 mV, red above 30 mV, otherwise the normal label colour). A
+// fixed 10px gap sits between groups. Without a grouping the graph is drawn as before, one flex
+// row of bars, so #graph.grouped is applied only on this path. B holds the bars by cell number.
+// The pointer uses cellAtGrouped for the fixed gaps, which returns -1 over a gap or outside the graph.
+//
 // H(cell, selected) holds both colour schemes, so the bars take their initial colour from it too. A
 // selected bar turns white whatever its colour: the lighter cyan a balancing bar used to get was
 // next to invisible on the two pixel wide bars of a phone.
 const char page_script[] = R"html(<script>
 const g=i=>document.getElementById(i),G=g('graph'),V=g('val'),C=g('cells'),T=g('volt'),Y=g('lgd'),P=G.parentNode;
-let d=[],b=[],p=-1,t;
-const H=(j,o,z=b[j])=>{G.children[j].style.background=o?'#fff':z?'#0ff':'blue';C.children[j].style.background=o?z?'#066':'blue':''},
+let d=[],b=[],B=[],p=-1,t,M;
+const modulesRow=m=>m?'<br>Modules: '+m.length:'',
+moduleGroups=(n,m)=>{if(!m||m.length<2||m.reduce((a,x)=>a+x)!=n)return null;const g=[];let i=0;for(let k=0;k<m.length;k++){g.push({i0:i,i1:i+m[k],size:m[k],label:'M'+(k+1)});i+=m[k]}return g},
+moduleImbalance=(d,g)=>Math.max(...d.slice(g.i0,g.i1))-Math.min(...d.slice(g.i0,g.i1)),
+imbalanceClass=v=>v>30?'red':v>10?'yellow':'',
+cellAtGrouped=(n,m,width,x)=>{if(!(x>=0&&x<width))return -1;const g=moduleGroups(n,m),inner=width-10*(g.length-1);if(inner<=0)return -1;const unit=inner/n;let acc=0,cell=0;for(let i=0;i<g.length;i++){if(i){if(x<acc+10)return -1;acc+=10}const w=unit*g[i].size;if(x<acc+w)return cell+Math.min(g[i].size-1,Math.max(0,(x-acc)/unit|0));acc+=w;cell+=g[i].size}return -1};
+const H=(j,o,z=b[j])=>{B[j].style.background=o?'#fff':z?'#0ff':'blue';C.children[j].style.background=o?z?'#066':'blue':''},
 S=i=>{if(p in d)H(p,0);H(p=i,1);V.textContent='Cell '+(i+1)+': '+d[i]+' mV'+(b[i]?' (balancing)':'')},
 draw=j=>{
-d=j.d;b=j.b;G.textContent=C.textContent='';
+d=j.d;b=j.b;M=j.m;B=[];G.textContent=C.textContent='';
 const k=b.some(x=>x);
 Y.textContent=k?(j.p?'Pending':'Balancing'):j.a?'Balancing is active now!':'';
 Y.style.background=k?'#0ff':'#f90';Y.hidden=!Y.textContent;
+G.classList.remove('grouped');
 if(!d.length){p=-1;V.textContent='Value: ...';T.textContent=j.n?j.n+' cells configured, but cellvoltages not yet read':'Amount of cells unknown. Cellvoltages not yet read';return}
 const mn=Math.min(...d),mx=Math.max(...d),lo=mn-20,sc=180/(mx-mn+40);
-T.innerHTML='Min/Max: '+mn+'/'+mx+' mV<br>Delta: '+(mx-mn)+' mV'+(j.a?' (balancing now!)':'');
-d.forEach((mV,i)=>{
-const e=document.createElement('div'),r=document.createElement('div');
+T.innerHTML='Min/Max: '+mn+'/'+mx+' mV<br>Delta: '+(mx-mn)+' mV'+(j.a?' (balancing now!)':'')+modulesRow(M);
+const addBar=(parent,i)=>{
+const mV=d[i],e=document.createElement('div');
 e.className='cell';
 e.innerHTML='<span'+(mV<3000?' class=lv>':'>')+'Cell '+(i+1)+'<br>'+mV+' mV</span>';
 e.onclick=e.onmouseover=()=>S(i);
+const r=document.createElement('div');
 r.className='bar';
+// The 10% floor (+20 of 200) is intentional so only the gaps between module groups ever read as 0 height. No cell bar should ever be drawn at or near 0.
 r.style.height=(mV-lo)*sc+20+'px';
 if(b[i])r.style.borderColor='#0ff';
 if(mV==mn||mV==mx){e.style.borderColor='red';r.style.borderColor='red'}
-G.appendChild(r);C.appendChild(e);H(i,0)});
+parent.appendChild(r);B[i]=r;C.appendChild(e);H(i,0)};
+const groups=moduleGroups(d.length,M);
+if(!groups){
+d.forEach((_,i)=>addBar(G,i));
+}else{
+G.classList.add('grouped');
+groups.forEach((gr,gi)=>{
+if(gi){const gap=document.createElement('div');gap.className='gap';G.appendChild(gap)}
+const mod=document.createElement('div');
+mod.className='mod';
+const tone=imbalanceClass(moduleImbalance(d,gr));
+if(tone)mod.classList.add(tone);
+mod.style.flex=gr.size;
+const bars=document.createElement('div');
+bars.className='modbars';
+for(let i=gr.i0;i<gr.i1;i++)addBar(bars,i);
+const br=document.createElement('div');br.className='bracket';
+const lab=document.createElement('div');lab.className='mlbl';lab.textContent=gr.label;
+const dl=document.createElement('div');dl.className='mdelta';dl.textContent=moduleImbalance(d,gr)+' mV';
+mod.appendChild(bars);mod.appendChild(br);mod.appendChild(lab);mod.appendChild(dl);
+G.appendChild(mod)})}
 p in d?S(p):(p=-1,V.textContent='Value: ...')},
 tick=()=>{clearTimeout(t);if(document.hidden)return;let w=5000;
 fetch(U,{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{draw(j);w=20000}).catch(()=>0)
 .then(()=>{P.style.opacity=w>5000?'':.5;clearTimeout(t);t=setTimeout(tick,w)})};
-G.onpointerdown=G.onpointermove=v=>{const i=(v.clientX-G.getBoundingClientRect().left-G.clientLeft)/G.scrollWidth*d.length|0;i in d&&S(i)};
+G.onpointerdown=G.onpointermove=v=>{
+const r=G.getBoundingClientRect(),x=v.clientX-r.left-G.clientLeft+G.scrollLeft;
+const i=G.classList.contains('grouped')?cellAtGrouped(d.length,M,G.scrollWidth,x):(v.clientX-r.left-G.clientLeft)/G.scrollWidth*d.length|0;
+i in d&&S(i)};
 document.addEventListener('visibilitychange',tick);
 draw(J);t=setTimeout(tick,20000)
 </script>)html";
