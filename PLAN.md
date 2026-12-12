@@ -112,20 +112,22 @@ Approved mockups: `/workspace/oled-mock/pages6.png` (renderer `render4.py`) and 
 "No inverter detected" includes no inverter selected and a selected inverter that's missing. With an inverter detected, these do nothing.
 
 1. Cell voltage limits, after grace: don't compare cell voltages again. Reuse the per-pack latches in `check_cell_voltages()` (`overvoltage_charge_blocked` and, since upstream #3324, `undervoltage_discharge_blocked`, which set at the limit and release `CELL_HYSTERESIS_MV` = 20 mV inside it). Expose them per pack (e.g. a small getter or datalayer flag) and open the contactors when either stays set for ~5 s. One source of truth, same hysteresis.
-2. Discharge only, no grace: charge current above ~2 A for ~3 s: open. Precharge/start-up current is discharge, so it won't trip.
-3. Optional (implement last, drop if it causes false trips): the battery's allowed discharge power (`max_discharge_power_W`) is 0 for ~5 s after grace: open. Catches the pack's own stop reasons. Overlaps with 7b.1: since #3324 the under-voltage latch zeroes `max_discharge_power_W` too, so a cell at its floor would satisfy both; report it as one trip (cell under-voltage takes precedence) rather than raising two events.
-4. Hold for 1-3: stay open while no inverter is detected (no cycling on voltage rebound). Clear only when an inverter is detected AND both cell latches from 7b.1 are released, or on reboot.
+2. Optional (implement last, drop if it causes false trips): the battery's allowed discharge power (`max_discharge_power_W`) is 0 for ~5 s after grace: open. Catches the pack's own stop reasons. Overlaps with 7b.1: since #3324 the under-voltage latch zeroes `max_discharge_power_W` too, so a cell at its floor would satisfy both; report it as one trip (cell under-voltage takes precedence) rather than raising two events.
+3. Hold for 1-2: stay open while no inverter is detected (no cycling on voltage rebound). Clear only when an inverter is detected AND both cell latches from 7b.1 are released, or on reboot.
 
 #### Dropped (Dec 11 review)
 
 - No cell data check: the existing battery-missing event (error level, 60 s) already opens the contactors; the 60 s grace covers 0 mV at boot.
 - No valid / frozen temperature checks: would need per-driver "temperature seen/updated" plumbing across 40+ batteries for a rare case; battery-missing covers a silent battery.
 
+#### Later (Dec 12)
+
+- Discharge only (block charging) when no inverter is detected: charge current above ~2 A for ~3 s opens the contactors. Not needed for now; revisit later, together with a charger exemption for setups that use the emulator's charger support.
+
 #### 7c. Settings label (not advertised as a feature)
 
 1. Rename the inverter choice "None" to "None (discharge only)".
-2. When it's selected, show a short note under the dropdown, e.g. "Without inverter communication the emulator applies extra safety checks: contactors open on charge current or when a cell voltage limit is reached." No wiki/README promotion of non-communicating inverters.
-3. Check: setups with no inverter but a configured charger (the emulator's charger support) must not trip 7b.2; exempt 7b.2 while a charger is configured and active, or confirm none can coexist with "None".
+2. When it's selected, show a short note under the dropdown, e.g. "Without inverter communication the emulator applies extra safety checks: contactors open when a cell voltage limit is reached." No wiki/README promotion of non-communicating inverters.
 
 - Inverter detection: all 22 CAN protocols set `CAN_inverter_still_alive` (use the existing `inverter_detected` logic in `safety.cpp`); BYD-MODBUS, KOSTAL-RS485 and PYLON-LV-RS485 each have a missing event. Build one shared "inverter alive" helper; no inverter selected = not detected.
 - Unit tests for every check above, the grace period, the hysteresis, the hold and its clear, and no change in 7b with an inverter present.
