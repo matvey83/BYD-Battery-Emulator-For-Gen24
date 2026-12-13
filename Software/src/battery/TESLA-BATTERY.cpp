@@ -494,9 +494,10 @@ void TeslaBattery::
   // With the contactors OPEN, 0x132 (battery_volts) is the DC link on the far side of the contactors
   // and sags to a few volts, so publish the brick sum instead: it is the real pack voltage.
   // Falls back to 0x132 if any brick is still 0 or there are no cells.
-  datalayer_battery->status.voltage_dV =
-      tesla_reported_voltage_dV(battery_contactor == ContactorOpen, battery_volts,
-                                datalayer_battery->status.cell_voltages_mV, datalayer_battery->info.number_of_cells);
+  // Same during precharge (CLOSING): the DC link ramps up from 0. Every other state keeps 0x132.
+  datalayer_battery->status.voltage_dV = tesla_reported_voltage_dV(
+      battery_contactor == ContactorOpen || battery_contactor == ContactorClosing, battery_volts,
+      datalayer_battery->status.cell_voltages_mV, datalayer_battery->info.number_of_cells);
 
   datalayer_battery->status.current_dA = battery_amps;  //13.0A
 
