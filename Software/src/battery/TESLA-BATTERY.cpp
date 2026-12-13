@@ -559,9 +559,9 @@ void TeslaBattery::
   }
   // Voltage between 0.5-5.0V: Tesla's internal pyrotechnic fuse (fired in a crash or severe fault,
   // often blown on salvage packs) leaves only a few volts on the HV output with closed contactors.
-  // 0 dV means no reading yet. While open, voltage_dV is the brick sum (see above), so this only
-  // judges the DC link when the contactors are not open.
-  if (datalayer_battery->status.voltage_dV >= 5 && datalayer_battery->status.voltage_dV <= 50) {
+  // 0 dV means no reading yet. Judge the raw 0x132 DC link (battery_volts), not voltage_dV, which is the
+  // brick sum while OPEN or CLOSING, so the fuse check behaves as upstream in every contactor state.
+  if (battery_volts >= 5 && battery_volts <= 50) {
     set_event(EVENT_BATTERY_FUSE, 0, battery_index);
   } else {
     clear_event(EVENT_BATTERY_FUSE, battery_index);
