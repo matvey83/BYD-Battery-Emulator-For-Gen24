@@ -494,8 +494,9 @@ void TeslaBattery::
   // 0x132 (battery_volts) is the DC link on the far side of the contactors. Until they are CLOSED it is not the
   // pack: open it sags to a few volts, during precharge (CLOSING) it ramps up from 0. So publish the brick sum
   // instead: it is the real pack voltage. Falls back to 0x132 if any brick is still 0 or there are no cells.
+  // WELDED keeps the DC link connected, and the brick sum there would hide EVENT_BATTERY_FUSE.
   datalayer_battery->status.voltage_dV =
-      tesla_reported_voltage_dV(battery_contactor != ContactorClosed, battery_volts,
+      tesla_reported_voltage_dV(battery_contactor != ContactorClosed && battery_contactor != 5, battery_volts,
                                 datalayer_battery->status.cell_voltages_mV, datalayer_battery->info.number_of_cells);
 
   datalayer_battery->status.current_dA = battery_amps;  //13.0A
