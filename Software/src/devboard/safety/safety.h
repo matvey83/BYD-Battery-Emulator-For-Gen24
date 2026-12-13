@@ -26,6 +26,13 @@ extern bool battery3_detected;
 extern void store_settings_equipment_stop();
 
 void update_machineryprotection(uint32_t currentMillis);
+
+// The inverter has been heard at least once and is not missing now. No inverter selected is false.
+bool inverter_is_alive();
+// No inverter is detected and pack 1, 2 or 3 went out of its cell voltage limits: its contactors are
+// held open. Applied by apply_no_inverter_protection() (comm_contactorcontrol.cpp).
+bool no_inverter_protection_holds_open(uint8_t number);
+
 void update_remote_limit_expiry(uint32_t currentMillis);
 void graceful_restart();
 void update_restart_progress();
