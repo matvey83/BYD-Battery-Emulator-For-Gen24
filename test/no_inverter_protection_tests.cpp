@@ -139,6 +139,17 @@ TEST_F(NoInverterProtectionTest, TheLongCanTimeoutIsWaitedFor) {
   user_selected_inverter_long_CAN_timeout = false;
 }
 
+TEST_F(NoInverterProtectionTest, BydModbusGetsFiveWatchdogPeriods) {
+  set_millis64(0);
+  silent_inverter(InverterProtocolType::BydModbus);
+  datalayer.battery.status.cell_min_voltage_mV = MIN_CELL_MV;
+
+  run_seconds(5 * MODBUS_INV_WATCHDOG_DEFAULT_S);
+  EXPECT_FALSE(held());
+  run_seconds(6);
+  EXPECT_TRUE(held());
+}
+
 TEST_F(NoInverterProtectionTest, BeyondTheCriticalLimitOpensWhileWaitingForTheInverter) {
   set_millis64(10000);
   silent_inverter(InverterProtocolType::SmaBydH);
@@ -353,6 +364,13 @@ TEST_F(NoInverterProtectionTest, KeepsWorkingAfterTheMillisWrap) {
 
 TEST(NoInverterDetectionTests, NoInverterSelectedIsNotAlive) {
   EXPECT_EQ(inverter, nullptr);
+  EXPECT_FALSE(inverter_is_alive());
+}
+
+TEST(NoInverterDetectionTests, BydModbusIsNotAliveBeforeRegister401Changes) {
+  user_selected_inverter_protocol = InverterProtocolType::BydModbus;
+  setup_inverter();
+  ASSERT_NE(inverter, nullptr);
   EXPECT_FALSE(inverter_is_alive());
 }
 
