@@ -1513,8 +1513,8 @@ TEST(TeslaReportedVoltage, OnlyOpenContactorsWithAllBricksUseTheirSum) {
   EXPECT_EQ(tesla_reported_voltage_dV(true, 85, cells, 0), 85);
 }
 
-// The helper fed by the real frames. Open, the 50 dV link is inside the fuse window, so the fuse
-// check, which reads the raw 0x132 DC link, raises the fuse event even though the brick sum is published.
+// The helper fed by the real frames. Open, the 50 dV link is inside the fuse window, so one brick
+// at 0 must fall back to it and bring the fuse event back.
 TEST_F(TeslaBatteryTest, OpenContactorsReportTheStackVoltage) {
   reset_all_events();
   pack_->handle_incoming_can_frame(HvBus(38850, 0));
@@ -1530,7 +1530,7 @@ TEST_F(TeslaBatteryTest, OpenContactorsReportTheStackVoltage) {
   pack_->handle_incoming_can_frame(BmsStatus(TeslaBattery::ContactorOpen));
   pack_->update_values();
   EXPECT_EQ(datalayer.battery.status.voltage_dV, 3888);  // 96 * 4051 mV
-  EXPECT_EQ(EventState(EVENT_BATTERY_FUSE), EVENT_STATE_ACTIVE);
+  EXPECT_EQ(EventState(EVENT_BATTERY_FUSE), EVENT_STATE_INACTIVE);
 
   datalayer.battery.status.cell_voltages_mV[95] = 0;
   pack_->update_values();
