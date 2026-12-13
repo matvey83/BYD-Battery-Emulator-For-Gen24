@@ -1,6 +1,7 @@
 #ifndef INVERTER_PROTOCOL_H
 #define INVERTER_PROTOCOL_H
 
+#include <stdint.h>
 #include <vector>
 
 enum class InverterProtocolType {
@@ -74,6 +75,15 @@ class InverterProtocol {
 
   // Some inverters are slow to boot; suppress the CAN-missing fault during a startup grace window.
   virtual bool needs_can_startup_grace() { return false; }
+
+  /* Whether the inverter itself has been heard at least once and is not missing now, for the
+     no-inverter battery protection (inverter_is_alive() in safety.cpp). The default is true, so an
+     RS485/Modbus inverter counts as there unless its protocol can tell it from silence. */
+  virtual bool heard_from_inverter() { return true; }
+
+  /* How long after boot this inverter may take to be heard, when that is longer than the CAN
+     timeouts and the 60 s the no-inverter battery protection waits anyway. 0 = no longer. */
+  virtual uint32_t detection_wait_ms() { return 0; }
 };
 
 extern InverterProtocol* inverter;
