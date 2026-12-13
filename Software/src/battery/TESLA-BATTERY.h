@@ -20,9 +20,9 @@ inline bool tesla_cac_plausible(uint32_t min_x10, uint32_t avg_x10, uint32_t max
 }
 
 // Voltage to publish as status.voltage_dV.
-// Contactors closed: hv_bus_dV (0x132, the DC link).
-// Any other state (open, precharging, opening): the brick sum (sum(mV) / 100, truncated) if every
-// expected brick is non-zero, else hv_bus_dV.
+// contactors_open false (contactors closed or welded): hv_bus_dV (0x132, the DC link).
+// contactors_open true (any other state: SNA, open, opening, precharging, blocked): the brick sum
+// (sum(mV) / 100, truncated) if every expected brick is non-zero, else hv_bus_dV.
 inline uint16_t tesla_reported_voltage_dV(bool contactors_open, uint16_t hv_bus_dV, const uint16_t* cell_mV,
                                           uint16_t cell_count) {
   if (!contactors_open || cell_count == 0) {
