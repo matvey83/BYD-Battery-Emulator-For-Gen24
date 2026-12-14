@@ -1601,6 +1601,7 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
           battery_beginning_of_life_source = SohReferenceLegacyFw;
         }
       }
+      update_module_grouping();  // 0x292 can supply the capacity when new used for grouping
       battery_soc_min = (((rx_frame.data.u8[1] & 0x03) << 8) | rx_frame.data.u8[0]);  //0|10@1+ (0.1,0) [0|102.3] "%"
       battery_soc_ui_raw =
           (((rx_frame.data.u8[2] & 0x0F) << 6) | ((rx_frame.data.u8[1] & 0xFC) >> 2));  //10|10@1+ (0.1,0) [0|102.3] "%"
@@ -1632,10 +1633,7 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
           battery_beginning_of_life = new_fw_bol_x10;
           battery_beginning_of_life_source = SohReferenceNewFw;
         }
-        if (battery_energy_when_new_x10 != new_fw_bol_x10) {
-          battery_energy_when_new_x10 = new_fw_bol_x10;
-          update_module_grouping();
-        }
+        update_module_grouping();
       }
       if (mux == 0) {
         battery_reservedConfig =
