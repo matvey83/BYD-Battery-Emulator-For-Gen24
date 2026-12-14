@@ -529,15 +529,15 @@ bool battery_detects_capacity(BatteryType type) {
   }
 }
 
-// The integrations that use the "Battery chemistry" setting. Keep in sync with the
-// drivers: list one whose limits depend on info.chemistry, or whose pack may be LFP
-// or not while its driver never sets info.chemistry. A driver for a pack that is
-// always LFP declares that in setup() instead of being listed here.
 bool battery_supports_manual_balancing(BatteryType type, uint16_t tesla_chassis) {
   // Chassis 0 and 1 are Model S and Model X, 2 and 3 are Model 3 and Model Y
   return (type == BatteryType::TeslaModel3Y || type == BatteryType::TeslaModelSX) && tesla_chassis > 1;
 }
 
+// The integrations that use the "Battery chemistry" setting. Keep in sync with the
+// drivers: list one whose limits depend on info.chemistry, or whose pack may be LFP
+// or not while its driver never sets info.chemistry. A driver for a pack that is
+// always LFP declares that in setup() instead of being listed here.
 bool battery_supports_chemistry_selection(BatteryType type) {
   switch (type) {
     // Voltage limits switch between LFP and other chemistries

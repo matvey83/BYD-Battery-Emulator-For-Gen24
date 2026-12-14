@@ -1071,7 +1071,7 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
 
   if (var == "MANUAL_BAL_REBOOT") {
     // The running battery only takes the request once a reboot applies the saved settings
-    bool running = battery && battery->supports_manual_balancing() && user_selected_tesla_GTW_chassisType > 1;
+    bool running = battery_supports_manual_balancing(user_selected_battery_type, user_selected_tesla_GTW_chassisType);
     return running ? "" : " (reboot to apply the battery settings first)";
   }
 
