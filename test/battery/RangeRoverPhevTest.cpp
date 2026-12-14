@@ -4,25 +4,21 @@
 #include "../../Software/src/datalayer/datalayer.h"
 
 // The long-term power limit sits in bytes 0-1 of 0x10A (charge) and bytes 6-7 of 0x100 (discharge).
-static CAN_frame range_rover_limit_frame(uint32_t id, uint16_t raw) {
-  CAN_frame frame = {.DLC = 8, .ID = id};
-  uint8_t at = (id == 0x10A) ? 0 : 6;
-  frame.data.u8[at] = raw >> 8;
-  frame.data.u8[at + 1] = raw & 0xFF;
-  return frame;
-}
-
 TEST(RangeRoverPhevTest, PowerLimitBelowTheOffsetIsZeroNotAWrappedHugeValue) {
-  auto saved = datalayer.battery;  // The datalayer is shared by every test
   RangeRoverPhevBattery battery;
-  battery.handle_incoming_can_frame(range_rover_limit_frame(0x10A, 100));
-  battery.handle_incoming_can_frame(range_rover_limit_frame(0x100, 100));
+  CAN_frame charge = {.DLC = 8, .ID = 0x10A};
+  CAN_frame discharge = {.DLC = 8, .ID = 0x100};
+  charge.data.u8[1] = 100;  // 100 * 10 W is below the 6550 W offset
+  discharge.data.u8[7] = 100;
+  battery.handle_incoming_can_frame(charge);
+  battery.handle_incoming_can_frame(discharge);
   battery.update_values();
   EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 0u);
   EXPECT_EQ(datalayer.battery.status.max_discharge_power_W, 0u);
 
-  battery.handle_incoming_can_frame(range_rover_limit_frame(0x10A, 1000));
+  charge.data.u8[0] = 0x03;  // 0x03E8 = 1000
+  charge.data.u8[1] = 0xE8;
+  battery.handle_incoming_can_frame(charge);
   battery.update_values();
   EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 3450u);
-  datalayer.battery = saved;
 }
