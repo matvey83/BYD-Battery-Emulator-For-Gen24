@@ -97,7 +97,7 @@ void OrionBms::handle_incoming_can_frame(CAN_frame rx_frame) {
       Checksum = rx_frame.data.u8[7];  //Value = (0x36 + 8 + byte0 + byte1 + ... + byte6) & 0xFF
 
       if (CellID >= MAX_AMOUNT_CELLS) {
-        CellID = MAX_AMOUNT_CELLS;
+        break;  // No such cell, and cellvoltages[MAX_AMOUNT_CELLS] is past the end of the array
       }
       cellvoltages[CellID] = (CellVoltage / 10);
       if (CellID > amount_of_detected_cells) {
