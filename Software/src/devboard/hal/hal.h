@@ -249,6 +249,16 @@ class Esp32Hal {
     }
   }
 
+  // Gives `pin` back if `name` holds it, so that another user can allocate it. True if it did.
+  bool release_pin(gpio_num_t pin, const char* name) {
+    auto it = allocated_pins.find(pin);
+    if (it == allocated_pins.end() || it->second != name) {
+      return false;
+    }
+    allocated_pins.erase(it);
+    return true;
+  }
+
   String failed_allocator() { return allocator_name; }
   String conflicting_allocator() { return allocated_name; }
 
