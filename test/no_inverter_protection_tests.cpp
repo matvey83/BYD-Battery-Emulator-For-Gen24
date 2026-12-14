@@ -295,6 +295,42 @@ TEST_F(NoInverterProtectionTest, ReleaseGivesBackWhatTheInverterIntegrationLastS
   EXPECT_FALSE(allowed()) << "the release must not grant what the integration had not";
 }
 
+TEST_F(NoInverterProtectionTest, ReleaseDoesNotRestoreAPermissionASelfGrantingInverterWithdrewWhileHeld) {
+  // Solax grants the permission itself and sets it false again on a timeout or an open request. Behind the
+  // forced false that withdrawal cannot be seen, so the release must not put back the saved true.
+  user_selected_inverter_protocol = InverterProtocolType::Solax;
+  setup_inverter();
+  ASSERT_NE(inverter, nullptr);
+  ASSERT_TRUE(inverter->sets_contactor_permission());
+  datalayer.system.status.inverter_allows_contactor_closing = true;
+  datalayer.battery.status.cell_min_voltage_mV = 2950;
+  run_seconds(6);
+  ASSERT_TRUE(no_inverter_protection_holds_open(1));
+  ASSERT_FALSE(allowed());
+
+  // The integration withdraws (writes false over the forced false), then the hold ends
+  datalayer.system.status.inverter_allows_contactor_closing = false;
+  datalayer.system.status.CAN_inverter_still_alive = CAN_STILL_ALIVE;
+  inverter_detected = true;
+  datalayer.battery.status.cell_min_voltage_mV = 3200;
+  run_seconds(1);
+  EXPECT_FALSE(no_inverter_protection_holds_open(1));
+  EXPECT_FALSE(allowed()) << "the release must not bring back a permission the inverter had withdrawn";
+}
+
+TEST_F(NoInverterProtectionTest, ReleaseRestoresThePermissionForAnInverterThatDoesNotSetIt) {
+  datalayer.system.status.inverter_allows_contactor_closing = true;
+  datalayer.battery.status.cell_min_voltage_mV = 2950;
+  run_seconds(6);
+  ASSERT_TRUE(no_inverter_protection_holds_open(1));
+  talking_can_inverter();
+  ASSERT_FALSE(inverter->sets_contactor_permission());
+  datalayer.battery.status.cell_min_voltage_mV = 3200;
+  run_seconds(1);
+  EXPECT_FALSE(no_inverter_protection_holds_open(1));
+  EXPECT_TRUE(allowed());
+}
+
 TEST_F(NoInverterProtectionTest, NoChangeWithAnInverterPresent) {
   talking_can_inverter();
   datalayer.battery.status.cell_min_voltage_mV = 2800;
