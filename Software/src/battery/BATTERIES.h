@@ -37,6 +37,12 @@ bool battery_detects_capacity(BatteryType type);
 // setup_battery() leaves the stored value unused.
 bool battery_supports_chemistry_selection(BatteryType type);
 
+// Returns true if the saved settings give a battery that takes the Manual LFP balancing request:
+// a Tesla 3/Y or S/X integration with a Model 3 or Model Y chassis, the only case
+// TeslaBattery::update_values() applies it. The settings page shows the card from this,
+// so it follows a battery or chassis change before the reboot that applies it.
+bool battery_supports_manual_balancing(BatteryType type, uint16_t tesla_chassis);
+
 bool byd_cell_balance_times_available(uint8_t index);
 bool request_byd_cell_balance_times(uint8_t index);
 bool set_byd_cell_balance_automation(uint8_t index, bool enabled);
