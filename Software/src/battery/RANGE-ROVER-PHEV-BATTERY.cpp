@@ -1,4 +1,5 @@
 #include "RANGE-ROVER-PHEV-BATTERY.h"
+#include <algorithm>
 #include <cstring>  //For unit test
 #include "../communication/can/comm_can.h"
 #include "../datalayer/datalayer.h"
@@ -56,9 +57,10 @@ void RangeRoverPhevBattery::update_values() {
 
   datalayer.battery.status.current_dA = (CurrentExt * 0.025) - 209715;
 
-  datalayer.battery.status.max_charge_power_W = (ChargeContPwrLmt * 10) - 6550;
+  // In int32 and clamped at 0: below the offset the result went negative and wrapped to ~4.29 GW
+  datalayer.battery.status.max_charge_power_W = std::max<int32_t>(0, ChargeContPwrLmt * 10 - 6550);
 
-  datalayer.battery.status.max_discharge_power_W = (DischargeContPwrLmt * 10) - 6550;
+  datalayer.battery.status.max_discharge_power_W = std::max<int32_t>(0, DischargeContPwrLmt * 10 - 6550);
 
   datalayer.battery.status.remaining_capacity_Wh = static_cast<uint32_t>(
       (static_cast<double>(datalayer.battery.status.real_soc) / 10000) * datalayer.battery.info.total_capacity_Wh);
