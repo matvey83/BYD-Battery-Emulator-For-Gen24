@@ -9,6 +9,7 @@ class KostalInverterProtocol : public Rs485InverterProtocol {
   bool setup() override;
   void receive();
   void update_values();
+  bool sets_contactor_permission() override { return true; }
   static constexpr const char* Name = "BYD HVS/HVM via Kostal RS485";
   bool heard_from_inverter() override { return inverter_detected && incoming_message_counter > 0; }
 
