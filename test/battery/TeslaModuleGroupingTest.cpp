@@ -149,6 +149,14 @@ TEST_F(ModuleGroupingDriverTest, Tesla3YLateAndStagedBricks) {
   }
 }
 
+// 0x292: capacity when new is bits 40-49, 0.1 kWh (the legacy source).
+CAN_frame LegacyEnergyWhenNewFrame(uint16_t energy_x10) {
+  CAN_frame frame = Frame(0x292);
+  frame.data.u8[5] = energy_x10 & 0xFF;
+  frame.data.u8[6] = (energy_x10 >> 8) & 0x03;
+  return frame;
+}
+
 }  // namespace
 
 // ---- The generic structure ----
@@ -307,6 +315,51 @@ TEST_F(ModuleGroupingDriverTest, Tesla3YGroupingFollowsCapacityAndCount) {
   TeslaBattery fresh;
   fresh.setup();  // setup drops a grouping left by an earlier pack
   EXPECT_EQ(grouping(), Sizes());
+}
+
+// A 96-brick pack whose 0x392 mux 1 is missing or implausible still groups from the capacity when
+// new in 0x292, the value the SOH estimate falls back to. A plausible 0x392 mux 1 wins over 0x292.
+TEST_F(ModuleGroupingDriverTest, Tesla3YGroupingFromLegacyCapacityWhenNew) {
+  auto scan96 = [](TeslaBattery& pack) {
+    for (uint8_t mux = 0; mux <= 31; mux++) {
+      pack.handle_incoming_can_frame(BrickFrame(mux, 0x2A));
+    }
+    pack.handle_incoming_can_frame(BrickFrame(0, 0x2A));
+  };
+  {  // no 0x392 at all, 0x292 reports 77.8 kWh after the bricks
+    TeslaBattery pack;
+    pack.setup();
+    scan96(pack);
+    EXPECT_EQ(grouping(), Sizes());
+    pack.handle_incoming_can_frame(LegacyEnergyWhenNewFrame(778));
+    EXPECT_EQ(datalayer.battery.info.number_of_cells, 96);
+    EXPECT_EQ(grouping(), LR);
+  }
+  {  // 0x392 mux 1 implausible (0.1 kWh), 0x292 reports 77.8 kWh before the bricks
+    TeslaBattery pack;
+    pack.setup();
+    pack.handle_incoming_can_frame(LegacyEnergyWhenNewFrame(778));
+    pack.handle_incoming_can_frame(EnergyWhenNewFrame(1));
+    scan96(pack);
+    EXPECT_EQ(grouping(), LR);
+  }
+  {  // plausible 0x392 mux 1 wins: SR from 0x392, LR capacity in 0x292
+    TeslaBattery pack;
+    pack.setup();
+    pack.handle_incoming_can_frame(LegacyEnergyWhenNewFrame(778));
+    pack.handle_incoming_can_frame(EnergyWhenNewFrame(500));
+    scan96(pack);
+    EXPECT_EQ(grouping(), SR);
+    pack.handle_incoming_can_frame(LegacyEnergyWhenNewFrame(778));
+    EXPECT_EQ(grouping(), SR);
+  }
+  {  // 0x292 reads 0.1 kWh on some firmware: stays ungrouped
+    TeslaBattery pack;
+    pack.setup();
+    pack.handle_incoming_can_frame(LegacyEnergyWhenNewFrame(1));
+    scan96(pack);
+    EXPECT_EQ(grouping(), Sizes());
+  }
 }
 
 // ---- TeslaLegacyBattery (S/X 2012-2020) ----
