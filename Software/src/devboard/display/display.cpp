@@ -27,7 +27,6 @@
 #include "esp_err.h"
 #include "esp_log.h"
 #include "esp_system.h"
-#include "esp_task_wdt.h"
 #include "freertos/FreeRTOS.h"
 
 #define I2C_MASTER_FREQ_HZ 400000  // 400 kHz; reliable for SSD1306 and SSD1309
@@ -185,21 +184,19 @@ static uint16_t find_display_address() {
 #else
   const uint16_t configured = 0;
 #endif
-  // After power-on the panel can miss the first probe, so retry for up to ~2 s.
+  // After power-on the panel can miss the first probe, so retry. At most about 2.3 s, under the 5 s task watchdog.
   for (int attempt = 0; attempt < 20; attempt++) {
     if (attempt > 0) {
       delay(100);
     }
-    // The retries can outlast the connectivity task's 5 s watchdog when no panel answers.
-    esp_task_wdt_reset();
     if (configured != 0) {
-      if (i2c_master_probe(bus_handle, configured, 100) == ESP_OK) {
+      if (i2c_master_probe(bus_handle, configured, 10) == ESP_OK) {
         return configured;
       }
       continue;
     }
-    const bool ack_3c = i2c_master_probe(bus_handle, SSD130X_I2C_ADDR_PRIMARY, 100) == ESP_OK;
-    const bool ack_3d = ack_3c ? false : (i2c_master_probe(bus_handle, SSD130X_I2C_ADDR_ALTERNATE, 100) == ESP_OK);
+    const bool ack_3c = i2c_master_probe(bus_handle, SSD130X_I2C_ADDR_PRIMARY, 10) == ESP_OK;
+    const bool ack_3d = ack_3c ? false : (i2c_master_probe(bus_handle, SSD130X_I2C_ADDR_ALTERNATE, 10) == ESP_OK);
     const uint16_t addr = ssd130x_select_i2c_address(ack_3c, ack_3d);
     if (addr != 0) {
       return addr;
@@ -294,7 +291,7 @@ void init_display() {
   OLED_LOG("reset=%s(%d) board=%s", oled_reset_name(reset), (int)reset, esp32hal->name());
   oled_log_saved_option();
   // tx_ms is the value passed to i2c_master_transmit (parameter xfer_timeout_ms).
-  OLED_LOG("cfg sda=%d scl=%d clk_hz=%lu tx_ms=%d probe_ms=100 retries=none mode=status-pages", (int)display_sda,
+  OLED_LOG("cfg sda=%d scl=%d clk_hz=%lu tx_ms=%d probe_ms=10 retries=20 mode=status-pages", (int)display_sda,
            (int)display_scl, (unsigned long)I2C_MASTER_FREQ_HZ, 1000 / portTICK_PERIOD_MS);
   OLED_LOG("driver=SSD1306/SSD1309-shared type-id=unavailable panel-reset-gpio=none");
 
