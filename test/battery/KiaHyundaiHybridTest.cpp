@@ -12,7 +12,6 @@ static CAN_frame kia_hybrid_5ae_frame(uint8_t byte1) {
 }
 
 TEST(KiaHyundaiHybridTest, InterlockBitRaisesAndClearsHvilFailure) {
-  auto saved = datalayer.battery;  // The datalayer is shared by every test
   KiaHyundaiHybridBattery battery;
   battery.handle_incoming_can_frame(kia_hybrid_5ae_frame(0x02));
   battery.update_values();
@@ -21,5 +20,4 @@ TEST(KiaHyundaiHybridTest, InterlockBitRaisesAndClearsHvilFailure) {
   battery.handle_incoming_can_frame(kia_hybrid_5ae_frame(0xFD));  // Every bit but the HVIL one
   battery.update_values();
   EXPECT_NE(get_event_pointer(EVENT_HVIL_FAILURE)->state, EVENT_STATE_ACTIVE);
-  datalayer.battery = saved;
 }
