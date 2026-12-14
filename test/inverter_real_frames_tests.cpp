@@ -37,6 +37,28 @@ TEST(InverterRealFramesTests, SofarCountsOnlyTheInvertersOwnInquiries) {
   inverter_detected = false;
 }
 
+TEST(InverterRealFramesTests, SofarCountsOnlyInquiriesToThisPack) {
+  inverter_detected = false;
+  set_millis64(10000);
+  user_selected_inverter_protocol = InverterProtocolType::Sofar;
+  setup_inverter();
+  ASSERT_NE(inverter, nullptr);
+  datalayer.battery_settings.sofar_user_specified_battery_id = 1;
+  inverter_detected = true;
+
+  CAN_frame to_other_pack = {.FD = false, .ext_ID = true, .DLC = 8, .ID = 0x605, .data = {0x02}};
+  static_cast<SofarInverter*>(inverter)->map_can_frame_to_variable(to_other_pack);
+  EXPECT_FALSE(inverter_is_alive()) << "an inquiry to pack 2 doesn't mean this pack is in use";
+
+  CAN_frame to_this_pack = {.FD = false, .ext_ID = true, .DLC = 8, .ID = 0x705, .data = {0x01}};
+  static_cast<SofarInverter*>(inverter)->map_can_frame_to_variable(to_this_pack);
+  EXPECT_TRUE(inverter_is_alive());
+
+  datalayer.battery_settings.sofar_user_specified_battery_id = 0;
+  set_millis64(0);
+  inverter_detected = false;
+}
+
 TEST(InverterRealFramesTests, VcuCountsOnlyTheVcusOwnFrames) {
   inverter_detected = false;
   set_millis64(10000);
