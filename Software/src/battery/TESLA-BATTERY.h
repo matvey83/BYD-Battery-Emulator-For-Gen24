@@ -149,7 +149,15 @@ class TeslaBattery : public CanBattery {
     datalayer_battery->info.module_grouping =
         tesla_module_grouping(TeslaPackFamily::Model3YClass, datalayer_battery->info.number_of_cells,
                               user_selected_tesla_GTW_chassisType <= 1,  // 0 Model S, 1 Model X
-                              battery_energy_when_new_x10);
+                              grouping_energy_when_new_x10());
+  }
+
+  // Capacity when new for the 96-brick grouping: 0x392 mux 1 when plausible, else 0x292 when plausible.
+  uint16_t grouping_energy_when_new_x10() const {
+    if (tesla_energy_when_new_plausible_x10(bol_0x392_x10)) {
+      return bol_0x392_x10;
+    }
+    return tesla_energy_when_new_plausible_x10(bol_0x292_x10) ? bol_0x292_x10 : 0;
   }
 
   // Per-instance extended data for the "More Battery Info" webserver page.
@@ -682,8 +690,6 @@ class TeslaBattery : public CanBattery {
   SocHold soc_hold;  // the held UI SOC for the inverter
   uint8_t battery_battTempPct = 0;
   //0x392: BMS_packConfig
-  // Full pack energy when new, 0x392 mux 1 bits 40-49, 0.1 kWh (0 = not received).
-  uint16_t battery_energy_when_new_x10 = 0;
   uint32_t battery_packMass = 0;
   uint32_t battery_platformMaxBusVoltage = 0;  // raw, scaled in update_values
   uint32_t battery_packConfigMultiplexer = 0;
