@@ -58,6 +58,12 @@ static inline uint16_t mqtt_clamp_timeout_ms(int64_t ms) {
   return (uint16_t)ms;
 }
 
+// The broker hands a retained command out again on every reconnect and after every boot, so
+// acting on one would press the button again each time. Only live commands are acted on.
+static inline bool mqtt_command_should_run(bool retained) {
+  return !retained;
+}
+
 extern const char* version_number;  // The current software version, used for mqtt
 
 extern bool mqtt_enabled;
