@@ -11,6 +11,7 @@ class SolaxInverter : public CanInverterProtocol {
   void update_values();
   void transmit_can(unsigned long currentMillis);
   void map_can_frame_to_variable(CAN_frame rx_frame);
+  bool sets_contactor_permission() override { return true; }
   static constexpr const char* Name = "SolaX Triple Power LFP over CAN";
 
  private:

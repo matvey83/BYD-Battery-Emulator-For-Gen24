@@ -67,6 +67,10 @@ class InverterProtocol {
 
   virtual bool allows_contactor_closing() { return false; }
 
+  /* True if this integration sets inverter_allows_contactor_closing itself, when the inverter asks
+     for it, so the no-inverter protection cannot tell what it set while the flag was held false. */
+  virtual bool sets_contactor_permission() { return false; }
+
   virtual bool supports_battery_id() { return false; }
 
   // An override returning true must also be listed in inverter_type_provides_shunt().

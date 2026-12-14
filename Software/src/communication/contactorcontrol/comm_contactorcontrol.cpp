@@ -295,8 +295,9 @@ static void dbg_contactors(const char* state) {
 
 /* Pack 1 is held open through the inverter's permission, which this ladder, the precharge control and
    every battery integration that closes its own contactors already follow; packs 2 and 3 through
-   their own. On release pack 1 gets back what the inverter integration last gave it, so one that
-   grants it itself (Kostal, Solax) keeps its own say. Packs 2 and 3 are re-allowed by
+   their own. On release pack 1 gets back what it had, except that an integration that sets the
+   permission itself (Kostal, Solax) may have withdrawn it while held, unseen behind the forced
+   false, so it stays false until that integration grants it again. Packs 2 and 3 are re-allowed by
    check_parallel_battery_safety(), as after any other stop. */
 void apply_no_inverter_protection() {
   static bool holding = false;
@@ -311,7 +312,7 @@ void apply_no_inverter_protection() {
     }
     permission = false;
   } else if (holding) {
-    permission = inverter_permission;
+    permission = inverter_permission && !(inverter && inverter->sets_contactor_permission());
     holding = false;
   }
   if (no_inverter_protection_holds_open(2)) {
