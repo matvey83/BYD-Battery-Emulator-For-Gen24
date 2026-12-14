@@ -35,8 +35,7 @@ inline constexpr uint8_t SSD130X_INIT_SEQUENCE[] = {
     0x40,
     0xa4,  // resume RAM content
     0xa6,  // normal (not inverted)
-           // Display stays off. RAM is undefined after power-on, so display.cpp
-           // turns the panel on only after the first page is drawn.
+           // no display on (0xaf): display.cpp sends it after the first page, as RAM is undefined at power-on
 };
 
 inline constexpr uint8_t SSD130X_DISPLAY_ON = 0xaf;
