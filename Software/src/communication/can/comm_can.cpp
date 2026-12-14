@@ -2,6 +2,7 @@
 #include "../../lib/mcp2515_lite/mcp2515_lite.h"
 #include "../../lib/mcp2518fd_lite/mcp2518fd_lite.h"
 #include "../../lib/pierremolinaro-acan-esp32/ACAN_ESP32.h"
+#include "../contactorcontrol/comm_contactorcontrol.h"
 #include "CanReceiver.h"
 #include "comm_can.h"
 #include "src/datalayer/datalayer.h"
@@ -137,6 +138,7 @@ bool init_CAN() {
     auto miso_pin = esp32hal->MCP2515_MISO();
     auto mosi_pin = esp32hal->MCP2515_MOSI();
     auto rst_pin = esp32hal->MCP2515_RST();
+    yield_bms_power_pin_to_can(cs_pin);
 
 #ifdef HW_UNIFIED_S3
     // The bus lines belong to the board config's spi port, which other
@@ -221,6 +223,7 @@ bool init_CAN() {
 
     auto cs_pin = esp32hal->MCP2517_CS();
     auto int_pin = esp32hal->MCP2517_INT();
+    yield_bms_power_pin_to_can(cs_pin);
 
 #ifdef HW_UNIFIED_S3
     if (!reserve_spi_bus(esp32hal->MCP2517_BUS())) {
