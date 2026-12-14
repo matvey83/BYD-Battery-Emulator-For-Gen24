@@ -28,8 +28,6 @@ class SafetyFullSocTest : public ::testing::Test {
     datalayer.battery.status.voltage_dV = 3700;
     datalayer.battery.status.cell_max_voltage_mV = 3700;
     datalayer.battery.status.cell_min_voltage_mV = 3690;
-    run_cycle(5000);  // Clears a full flag another suite may have left behind
-    reset_all_events();
   }
 
   // The drivers publish what the BMS allows, the packs are rolled up, the safety layer runs.
@@ -44,23 +42,19 @@ class SafetyFullSocTest : public ::testing::Test {
 
 }  // namespace
 
-TEST_F(SafetyFullSocTest, SocAbove100PercentIsFull) {
-  run_cycle(10200);
+TEST_F(SafetyFullSocTest, AtOrAbove100PercentIsFullAndJustBelowIsNot) {
+  struct {
+    uint16_t soc;
+    bool full;
+  } cases[] = {{10200, true}, {10000, true}, {9999, false}};
 
-  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 0u);
-  EXPECT_EQ(get_event_pointer(EVENT_BATTERY_FULL)->state, EVENT_STATE_ACTIVE);
-}
+  for (auto c : cases) {
+    SCOPED_TRACE(c.soc);
+    run_cycle(5000);  // Clears the full flag the previous case may have left behind
+    reset_all_events();
+    run_cycle(c.soc);
 
-TEST_F(SafetyFullSocTest, SocExactly100PercentIsFull) {
-  run_cycle(10000);
-
-  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 0u);
-  EXPECT_EQ(get_event_pointer(EVENT_BATTERY_FULL)->state, EVENT_STATE_ACTIVE);
-}
-
-TEST_F(SafetyFullSocTest, SocJustBelow100PercentIsNotFull) {
-  run_cycle(9999);
-
-  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 5000u);
-  EXPECT_NE(get_event_pointer(EVENT_BATTERY_FULL)->state, EVENT_STATE_ACTIVE);
+    EXPECT_EQ(datalayer.battery.status.max_charge_power_W, c.full ? 0u : 5000u);
+    EXPECT_EQ(get_event_pointer(EVENT_BATTERY_FULL)->state == EVENT_STATE_ACTIVE, c.full);
+  }
 }
