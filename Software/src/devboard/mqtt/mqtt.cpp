@@ -1375,6 +1375,12 @@ void mqtt_message_received(char* topic_raw, int topic_len, char* data, int data_
 
   //logging.printf("MQTT message arrived: [%.*s]\n", topic_len, topic);
 
+  if (!mqtt_command_should_run(retained)) {
+    logging.printf("MQTT: retained command on %s ignored, publish it without retain\n", topic);
+    free(topic);
+    return;
+  }
+
   if (remote_bms_reset) {
     if (strcmp(topic, button_command_topics[BTN_BMSRESET].c_str()) == 0) {
       logging.println("MQTT: Triggering BMS reset");
