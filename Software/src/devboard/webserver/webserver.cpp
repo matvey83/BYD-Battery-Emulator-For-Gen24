@@ -2283,7 +2283,7 @@ button:hover{background-color:#3A4A52}
 h2{font-size:1.2em;margin:.3em 0 .5em}
 h4{margin:.6em 0;line-height:1.2}
 #live{cursor:pointer;transition:opacity .2s;-webkit-tap-highlight-color:transparent}
-.off #live,.off #live~button{filter:grayscale(1);opacity:.45}
+.off>:not(#nk):not(#ng):not(#nb){filter:grayscale(1);opacity:.45}
 #nb{margin:0 6px 12px;padding:14px 16px 12px;border-radius:24px;background:#1e1e1e;border:2px solid #F5CC00;font-weight:bold}
 #nb p{margin:2px 0 6px;font-size:1.15em;color:#F5CC00}
 #nb button{margin:10px 0 6px;padding:10px 28px;font-weight:bold;background:#F5CC00;color:#000}
@@ -2352,6 +2352,9 @@ fetch('https://api.github.com/repos/dalathegreat/Battery-Emulator/releases/lates
      "Checking connection" shows meanwhile, and a failure brings up the banner without waiting for
      a second one, since what is on screen is already old. A success after the banner shows
      "Connected again" for 3 s.
+   - While the banner is up, while "Checking connection" is up, or while the note says the data
+     could not be refreshed, the rest of the page is grayed out. The banner and the pills stay
+     in full color. The next good update restores the normal look.
    - A 403 means the request was refused (password protection off, not from the local network),
      which retrying does not change. Polling stops at once and the reason is shown; showing the
      tab again does not restart it, only a tap or click on the live part or the note does.
@@ -2383,7 +2386,7 @@ function ago(){var s=Math.round((new Date-U)/1000);return s<60?s+' s':s<3600?Mat
 function upd(){var d=new Date(U);g('nt').textContent='· last updated '+d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
 g('nu').textContent='Last updated '+d.toLocaleTimeString()+' ('+ago()+' ago)';g('ni').textContent=I?' Last known: '+I:'';
 g('nc').innerHTML=Q?'<i class=sp></i>Trying again now&hellip;':Z?'Trying again on its own in '+Math.max(1,Math.ceil((Z-new Date)/1000))+' s':''}
-function mode(m){D=m;g('nk').hidden=m!=1;g('nb').hidden=m!=2;document.body.className=m==2?'off':'';L.style.opacity=m==1?.7:'';if(m)upd()}
+function mode(m){D=m;g('nk').hidden=m!=1;g('nb').hidden=m!=2;document.body.className=m||!N.hidden?'off':'';L.style.opacity=m==1?.7:'';if(m)upd()}
 function state(){var s=g('S'),u=g('utc');if(u){O=u.getAttribute('data-t')*1000-new Date;clk()}if(!s)return'';var p=s.getAttribute('data-p')=='1',e=s.getAttribute('data-e')=='1';
 I=s.getAttribute('data-i')||I;g('P0').hidden=p;g('P1').hidden=!p;g('E0').hidden=e;g('E1').hidden=!e;return s.getAttribute('data-b')}
 function later(ms){clearTimeout(T);Z=+new Date+ms;T=setTimeout(tick,ms)}
@@ -2395,7 +2398,7 @@ fetch('/live',{cache:'no-store',signal:a?a.signal:undefined})
 .then(function(r){return r.text().then(function(h){X=r.status==403;if(!r.ok)throw h;return h})})
 .then(function(h){L.innerHTML=h;var b=state();if(B&&b&&b!=B)location.reload();
 B=b||B;U=+new Date;F=0;K=0;N.hidden=true;if(D==2){clearTimeout(G);g('ng').hidden=false;G=setTimeout(function(){g('ng').hidden=true},3000)}mode(0);return R?3000:15000},
-function(m){var k=K,s=typeof m=='string';K=0;if(++F>1||X||k){if(X||R||s){mode(0);L.style.opacity=.5;N.hidden=false;
+function(m){var k=K,s=typeof m=='string';K=0;if(++F>1||X||k){if(X||R||s){mode(0);L.style.opacity=.5;N.hidden=false;document.body.className='off';
 N.textContent=X?m:(R?'Waiting for the emulator to restart.':m)+' Retrying...'}else{N.hidden=true;mode(2)}}
 else if(D!=2)mode(0);return 5000}).then(end,end)}
 function retry(){F=F||1;X=0;tick()}
