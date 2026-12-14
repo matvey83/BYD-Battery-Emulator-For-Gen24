@@ -1525,12 +1525,16 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
         datalayer_battery->status.cell_voltages_mV[2 + mux * 3] = brick_volts;
 
         mux_max = (mux > mux_max) ? mux : mux_max;
-        if (mux_zero_counter < 2 && mux == 0u) {
-          mux_zero_counter++;
-          if (mux_zero_counter == 2u) {
+        if (mux == 0u) {
+          if (mux_zero_counter < 2) {
+            mux_zero_counter++;
+          }
+          // Every scan after the first may raise the count: a pack that reports its bricks late or a few
+          // modules at a time must not keep the count of its first, partial scan.
+          if (mux_zero_counter >= 2u && mux_max != mux_max_counted) {
+            mux_max_counted = mux_max;
             datalayer_battery->info.number_of_cells = 2 + 3 * mux_max + 1;
             update_module_grouping();
-            mux_zero_counter++;
           }
         }
       } else if (rx_frame.data.u8[1] == 0x02)  // final, partial frame: only 1 cell voltage present

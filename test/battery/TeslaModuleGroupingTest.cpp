@@ -104,6 +104,51 @@ class ModuleGroupingDriverTest : public ::testing::Test {
   ModuleGrouping saved_grouping_;
 };
 
+// One 0x401 scan of a pack: full pages 0..pages-1, then the short last page if "short_last".
+void Scan(TeslaBattery& pack, uint8_t pages, bool short_last = false) {
+  for (uint8_t mux = 0; mux < pages; mux++) {
+    pack.handle_incoming_can_frame(BrickFrame(mux, 0x2A));
+  }
+  if (short_last) {
+    pack.handle_incoming_can_frame(BrickFrame(pages, 0x02));
+  }
+}
+
+// A pack whose bricks arrive late or a few modules at a time must still be counted and grouped
+// once all of its bricks have been reported.
+TEST_F(ModuleGroupingDriverTest, Tesla3YLateAndStagedBricks) {
+  struct Case {
+    uint16_t bricks;
+    uint8_t pages;  // full 0x401 pages in a complete scan
+    Sizes sizes;
+  };
+  for (const Case& c : std::vector<Case>{{96, 32, LR}, {108, 36, {26, 28, 28, 26}}}) {
+    SCOPED_TRACE(c.bricks);
+    TeslaBattery pack;
+    pack.setup();
+    pack.handle_incoming_can_frame(EnergyWhenNewFrame(821));
+    Scan(pack, 4);  // the first two scans carry only the first modules
+    Scan(pack, 4);
+    Scan(pack, 12);
+    Scan(pack, 20);
+    Scan(pack, c.pages);  // complete scan
+    Scan(pack, c.pages);
+    EXPECT_EQ(datalayer.battery.info.number_of_cells, c.bricks);
+    EXPECT_EQ(grouping(), c.sizes);
+  }
+
+  // A stable 106-brick LFP pack keeps its count and grouping after further scans.
+  TeslaBattery lfp;
+  lfp.setup();
+  for (int scan = 0; scan < 4; scan++) {
+    Scan(lfp, 35, true);
+    if (scan >= 1) {
+      EXPECT_EQ(datalayer.battery.info.number_of_cells, 106);
+      EXPECT_EQ(grouping(), (Sizes{25, 28, 28, 25}));
+    }
+  }
+}
+
 }  // namespace
 
 // ---- The generic structure ----
