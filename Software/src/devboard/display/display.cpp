@@ -16,6 +16,7 @@
 #include "../network/network_status.h"
 #include "../utils/events.h"
 #include "../utils/logging.h"
+#include "display_events.h"
 #include "display_modes.h"
 #include "fonts.h"
 #include "ssd130x_init.h"
