@@ -574,6 +574,7 @@ void Fiat500eBattery::setup(void) {
   datalayer_battery->info.max_cell_voltage_mV = MAX_CELL_VOLTAGE_MV;
   datalayer_battery->info.min_cell_voltage_mV = MIN_CELL_VOLTAGE_MV;
   datalayer_battery->info.max_cell_voltage_deviation_mV = MAX_CELL_DEVIATION_MV;
+  datalayer_battery->status.soc_precision = 2;  // 0x306 SOC steps are 1/4080, about 0.025 %
 
   setup_uds(0x7E7, 0x7EF);
   static const uint16_t pid_scan_list[] = {
