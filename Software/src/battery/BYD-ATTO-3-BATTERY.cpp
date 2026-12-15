@@ -1228,6 +1228,7 @@ void BydAttoBattery::handle_balancing(unsigned long currentMillis) {
   }
 
   datalayer_bydatto->balancing_state = balancingState;
+  datalayer_battery->status.balancing_status = balancing_status_for(balancingState, enabled);
   uint16_t remaining = 0;
   if (balancingState == BALANCING_WAITING) {
     const uint32_t elapsed = currentMillis - balancingStateMillis;
@@ -1236,6 +1237,23 @@ void BydAttoBattery::handle_balancing(unsigned long currentMillis) {
     }
   }
   datalayer_bydatto->balancing_remaining_min = remaining;
+}
+
+balancing_status_enum BydAttoBattery::balancing_status_for(uint8_t hold_state, bool enabled) {
+  switch (hold_state) {
+    case BALANCING_IDLE:
+      return enabled ? BALANCING_STATUS_READY : BALANCING_STATUS_UNKNOWN;
+    case BALANCING_ARMED:
+    case BALANCING_OPENING:
+      return BALANCING_STATUS_BLOCKED;
+    case BALANCING_WAITING:
+    case BALANCING_CLOSING:
+      return BALANCING_STATUS_ACTIVE;
+    case BALANCING_CLOSE_FAILED:
+      return BALANCING_STATUS_ERROR;
+    default:
+      return BALANCING_STATUS_UNKNOWN;
+  }
 }
 
 // Lift the SOC window top once N days pass without a termination, until the next one.
