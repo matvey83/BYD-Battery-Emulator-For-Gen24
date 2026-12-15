@@ -1,4 +1,5 @@
 #include "PYLON-LV-RS485.h"
+#include <strings.h>
 #include "../battery/BATTERIES.h"
 #include "../communication/rs485/comm_rs485.h"
 #include "../datalayer/datalayer.h"
