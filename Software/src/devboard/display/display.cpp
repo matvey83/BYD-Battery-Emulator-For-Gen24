@@ -521,6 +521,13 @@ void update_display() {
     phase = 0;
   }
   lastUpdateMillis = currentMillis;
+
+  // The init sequence leaves the panel off; turn it on once the first page is drawn.
+  static bool turned_on = false;
+  if (!turned_on) {
+    const uint8_t display_on[] = {0x80, SSD130X_DISPLAY_ON};
+    turned_on = i2c_write(display_on, sizeof(display_on)) == ESP_OK;
+  }
 }
 
 #endif  // SMALL_FLASH_DEVICE
