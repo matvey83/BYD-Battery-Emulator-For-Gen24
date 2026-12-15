@@ -130,7 +130,7 @@ const char panel[] =
 // A cell is selected rather than hovered, so one code path serves mouse, pen and touch. The
 // selection lights up the bar and the table cell and prints the cell number and voltage above the
 // graph, and it stays until another cell is picked, because a finger has no hover to end. It also
-// survives the refresh: every 20 s the page fetches fresh data and redraws in place, instead of
+// survives the refresh: every 20 s (1 s while cells are still arriving) the page fetches fresh data and redraws in place, instead of
 // reloading and forgetting the selection. A hidden tab does not poll; it catches up when shown
 // again. A failed poll dims the panel, so old values are not taken for fresh ones, and retries.
 //
@@ -205,15 +205,17 @@ const dl=document.createElement('div');dl.className='mdelta';dl.textContent=modu
 mod.appendChild(bars);mod.appendChild(br);mod.appendChild(lab);mod.appendChild(dl);
 G.appendChild(mod)})}
 d[p]?S(p):(p=-1,V.textContent='Value: ...')},
-tick=()=>{clearTimeout(t);if(document.hidden)return;let w=5000;
-fetch(U,{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{draw(j);w=20000}).catch(()=>0)
-.then(()=>{P.style.opacity=w>5000?'':.5;clearTimeout(t);t=setTimeout(tick,w)})};
+// Every 1 s while cells are still arriving, then every 20 s. 20 s could be lowered, e.g. to 5 s.
+wait=j=>!j.n||j.d.filter(x=>x).length<j.n?1000:20000,
+tick=()=>{clearTimeout(t);if(document.hidden)return;let w=5000,ok=0;
+fetch(U,{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{draw(j);ok=1;w=wait(j)}).catch(()=>0)
+.then(()=>{P.style.opacity=ok?'':.5;clearTimeout(t);t=setTimeout(tick,w)})};
 G.onpointerdown=G.onpointermove=v=>{
 const r=G.getBoundingClientRect(),x=v.clientX-r.left-G.clientLeft+G.scrollLeft;
 const i=G.classList.contains('grouped')?cellAtGrouped(d.length,M,G.scrollWidth,x):(v.clientX-r.left-G.clientLeft)/G.scrollWidth*d.length|0;
 i in d&&S(i)};
 document.addEventListener('visibilitychange',tick);
-draw(J);t=setTimeout(tick,20000)
+draw(J);t=setTimeout(tick,wait(J))
 </script>)html";
 
 String cellmonitor_processor(const String& var, unsigned selected) {
