@@ -585,6 +585,8 @@ void TeslaBattery::
     if (datalayer_battery->info.number_of_cells > 101) {
       datalayer_battery->info.chemistry = battery_chemistry_enum::LFP;
     }
+    // Display only: the cell count is 0 until the cell scan has published it
+    datalayer_battery->info.chemistry_pending = (datalayer_battery->info.number_of_cells == 0);
 
     //Once cell chemistry is determined, set maximum and minimum total pack voltage safety limits
     if (datalayer_battery->info.chemistry == battery_chemistry_enum::LFP) {

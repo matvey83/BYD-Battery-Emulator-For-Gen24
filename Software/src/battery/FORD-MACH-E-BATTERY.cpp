@@ -113,6 +113,11 @@ void FordMachEBattery::update_values() {
     }
   }
 
+  // Display only: chemistry is known once the cell count is one of the expected values
+  datalayer.battery.info.chemistry_pending =
+      (datalayer.battery.info.number_of_cells != 90 && datalayer.battery.info.number_of_cells != 94 &&
+       datalayer.battery.info.number_of_cells != 96 && datalayer.battery.info.number_of_cells != 108);
+
   if (datalayer.battery.info.number_of_cells == 90) {  //NMC
     datalayer.battery.info.total_capacity_Wh = MAX_CAPACITY_90S_WH;
     datalayer.battery.info.max_design_voltage_dV = MAX_PACK_VOLTAGE_90S_DV;
