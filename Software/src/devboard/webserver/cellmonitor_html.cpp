@@ -39,7 +39,7 @@ void append_uint(String& out, unsigned value, const char* suffix) {
 }
 
 /* Everything the page draws from, as JSON: d = cell millivolts, b = per cell balancing flags (a cell
-   not read yet is 0 in both, so every cell keeps its place), n = cells configured, a = the pack
+   not read yet is 0 in both, so every cell keeps its place), n = cells configured, l and h = the min and max cell voltage the BMS reports (0 = not reported), a = the pack
    reports balancing active, p = the pack reports balancing pending. A BMS can flag cells for
    balancing long before it actually bleeds them; while the aggregate status reports that waiting state, the page labels the
    flagged bars as pending instead. m = bricks per module, left out unless the battery integration
@@ -71,7 +71,9 @@ void append_cell_json(String& out, const DATALAYER_BATTERY_TYPE& pack) {
     separator = ",";
   }
   out += "],\"n\":";
-  append_uint(out, cells, ",\"a\":");
+  append_uint(out, cells, ",\"l\":");
+  append_uint(out, pack.status.cell_min_voltage_mV, ",\"h\":");
+  append_uint(out, pack.status.cell_max_voltage_mV, ",\"a\":");
   out += (pack.status.balancing_status == BALANCING_STATUS_ACTIVE) ? "1" : "0";
   out += ",\"p\":";
   out += (pack.status.balancing_status == BALANCING_STATUS_BLOCKED) ? "1" : "0";
@@ -176,7 +178,8 @@ const c=d.filter(x=>x);
 if(!c.length){p=-1;V.textContent='Value: ...';T.textContent=j.n?j.n+' cells configured, but cellvoltages not yet read':'Amount of cells unknown. Cellvoltages not yet read';return}
 // E = bars laid out. The count is known up front, or the usual 96 until the pack reports it, so the bars keep their width as cells arrive.
 E=Math.max(j.n||96,d.length);
-const mn=Math.min(...c),mx=Math.max(...c),lo=mn-20,sc=180/(mx-mn+40),done=c.length==E,fm=d.indexOf(mn),fx=d.indexOf(mx),groups=moduleGroups(E,M);
+// While cells are missing or the count is unknown they were read up to a minute apart, so the BMS's own min and max (l, h) give Min/Max, Delta and the scale.
+const cn=Math.min(...c),cx=Math.max(...c),done=c.length==E,u=(!done||!j.n)&&j.l&&j.h>=j.l,mn=u?j.l:cn,mx=u?j.h:cx,lo=mn-20,sc=180/(mx-mn+40),fm=d.indexOf(cn),fx=d.indexOf(cx),groups=moduleGroups(E,M);
 T.innerHTML='Min/Max: '+mn+'/'+mx+' mV<br>Delta: '+(mx-mn)+' mV'+(j.a?' (balancing now!)':'')+modulesRow(groups)+(!done?'<br>'+c.length+(j.n?' of '+j.n:'')+' cells read so far':j.n||groups?'':'<br>'+c.length+' cells read, waiting for the pack to report its cell count');
 const addBar=(parent,i)=>{
 const mV=d[i],e=document.createElement('div'),r=document.createElement('div');
@@ -186,10 +189,10 @@ if(!mV){e.style.opacity=.5;e.innerHTML='Cell '+(i+1)+'<br>--';r.style.height='20
 e.innerHTML='<span'+(mV<3000?' class=lv>':'>')+'Cell '+(i+1)+'<br>'+mV+' mV</span>';
 e.onclick=e.onmouseover=()=>S(i);
 // The 10% floor (+20 of 200) is intentional so only the gaps between module groups ever read as 0 height. No cell bar should ever be drawn at or near 0.
-r.style.height=(mV-lo)*sc+20+'px';
+r.style.height=Math.min(200,Math.max(0,(mV-lo)*sc+20))+'px';
 if(b[i])r.style.borderColor='#0ff';
 // Only a spread marks a min or max, and until the pack reports its cell count only the first of each, so ties of the early cells do not light every bar.
-if(mx>mn&&(done&&j.n?mV==mn||mV==mx:i==fm||i==fx)){e.style.borderColor='red';r.style.borderColor='red'}
+if(cx>cn&&(done&&j.n?mV==cn||mV==cx:i==fm||i==fx)){e.style.borderColor='red';r.style.borderColor='red'}
 parent.appendChild(r);B[i]=r;C.appendChild(e);H(i,0)};
 if(!groups){
 for(let i=0;i<E;i++)addBar(G,i);
