@@ -385,6 +385,19 @@ inline bool format_cell_header(char dest[22], uint16_t min_mV, uint16_t max_mV) 
   return n >= 0 && n <= 21;
 }
 
+// Tesla reports number_of_cells only after its first scan, which can take minutes. Until then the
+// cells received so far are shown: up to the last non-zero voltage. A reported count is used as is.
+inline uint16_t cell_count_to_show(const uint16_t* mv, uint16_t reported, uint16_t max) {
+  if (reported != 0 || mv == nullptr) {
+    return reported;
+  }
+  uint16_t n = max;
+  while (n > 0 && mv[n - 1] == 0) {
+    n--;
+  }
+  return n;
+}
+
 struct CellHold {
   bool known = false;
   uint32_t ms = 0;

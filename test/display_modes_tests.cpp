@@ -515,6 +515,22 @@ TEST(CellBarTests, MissingPackAndThirtyMinuteHold) {
   EXPECT_FALSE(hold.grouping.known());
 }
 
+TEST(CellBarTests, UnknownCountShowsTheCellsReceivedSoFar) {
+  const uint16_t mv[12] = {3900, 3910, 3920, 0, 0, 3930};
+  EXPECT_EQ(cell_count_to_show(mv, 0, 12), 6u);
+  EXPECT_EQ(cell_count_to_show(mv, 9, 12), 9u);
+  EXPECT_EQ(cell_count_to_show(mv, 0, 0), 0u);
+  EXPECT_EQ(cell_count_to_show(nullptr, 0, 12), 0u);
+  const uint16_t none[4] = {};
+  EXPECT_EQ(cell_count_to_show(none, 0, 4), 0u);
+
+  uint8_t column[128] = {};
+  ASSERT_TRUE(layout_cell_bars(ModuleGrouping(), mv, cell_count_to_show(mv, 0, 12), column));
+  EXPECT_GT(column[(128 - 6) / 2], CELL_BAR_DOT_PX);
+  EXPECT_EQ(column[(128 - 6) / 2 + 3], CELL_BAR_DOT_PX);
+  EXPECT_EQ(column[(128 - 6) / 2 + 6], 0u);
+}
+
 TEST(HealthFormatTests, HoldSurvivesMillisWrap) {
   HealthHold hold{};
   HealthInputs live{};

@@ -619,7 +619,8 @@ static void write_cell_bars(const char* text, const CellBarLayout* layout) {
 static void print_cell_bars() {
   static CellHold hold{};
   const bool live = oled_bus_live(datalayer.battery.status.CAN_battery_still_alive);
-  uint16_t count = datalayer.battery.info.number_of_cells;
+  uint16_t count = cell_count_to_show(datalayer.battery.status.cell_voltages_mV, datalayer.battery.info.number_of_cells,
+                                      MAX_AMOUNT_CELLS);
   if (count > MAX_AMOUNT_CELLS) {
     count = MAX_AMOUNT_CELLS;
   }
