@@ -6,6 +6,8 @@
 #include "../devboard/utils/logging.h"
 #include "../inverter/INVERTERS.h"
 
+static uint16_t rescaled_cell_mV(int32_t cell_mV);  // Defined with the alternate protocol below
+
 // __builtin_bswap64 needed to convert to ESP32 little endian format
 // Byte[4] defines the requested contactor state: 1 = Closed , 0 = Open
 #define Contactor_Open_Payload __builtin_bswap64(0x0200010000000000)
@@ -60,27 +62,9 @@ void SolaxInverter::update_values() {
   SOLAX_1874.data.u8[2] = (int8_t)datalayer.aggregate.temperature_min_dC;
   SOLAX_1874.data.u8[3] = (datalayer.aggregate.temperature_min_dC >> 8);
 
-  int32_t cell_max_voltage_mV = datalayer.aggregate.cell_max_voltage_mV;
-  int32_t cell_min_voltage_mV = datalayer.aggregate.cell_min_voltage_mV;
-
-  // Fake values during startup?
-  if (cell_max_voltage_mV == 0) {
-    cell_max_voltage_mV = 3300;
-  }
-  if (cell_min_voltage_mV == 0) {
-    cell_min_voltage_mV = 3300;
-  }
-
-  // Rescale to the range 3.0->3.5V
-  cell_max_voltage_mV =
-      3000 + ((cell_max_voltage_mV - datalayer.battery.info.min_cell_voltage_mV) * (3500 - 3000)) /
-                 (datalayer.battery.info.max_cell_voltage_mV - datalayer.battery.info.min_cell_voltage_mV);
-  cell_min_voltage_mV =
-      3000 + ((cell_min_voltage_mV - datalayer.battery.info.min_cell_voltage_mV) * (3500 - 3000)) /
-                 (datalayer.battery.info.max_cell_voltage_mV - datalayer.battery.info.min_cell_voltage_mV);
-
-  uint16_t cell_max_voltage_dV = cell_max_voltage_mV / 100;
-  uint16_t cell_min_voltage_dV = cell_min_voltage_mV / 100;
+  // Rescale to the range 3.0->3.5V, skipped when the cell limits give no range (max <= min)
+  uint16_t cell_max_voltage_dV = rescaled_cell_mV(datalayer.aggregate.cell_max_voltage_mV) / 100;
+  uint16_t cell_min_voltage_dV = rescaled_cell_mV(datalayer.aggregate.cell_min_voltage_mV) / 100;
 
   SOLAX_1874.data.u8[4] = (uint8_t)(cell_max_voltage_dV);
   SOLAX_1874.data.u8[5] = (cell_max_voltage_dV >> 8);
