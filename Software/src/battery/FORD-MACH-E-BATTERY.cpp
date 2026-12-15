@@ -114,11 +114,6 @@ void FordMachEBattery::update_values() {
     }
   }
 
-  // Display only: chemistry is known once the cell count is one of the expected values
-  datalayer.battery.info.chemistry_pending =
-      (datalayer.battery.info.number_of_cells != 90 && datalayer.battery.info.number_of_cells != 94 &&
-       datalayer.battery.info.number_of_cells != 96 && datalayer.battery.info.number_of_cells != 108);
-
   if (datalayer.battery.info.number_of_cells == 90) {  //NMC
     datalayer.battery.info.total_capacity_Wh = MAX_CAPACITY_90S_WH;
     datalayer.battery.info.max_design_voltage_dV = MAX_PACK_VOLTAGE_90S_DV;
@@ -138,6 +133,11 @@ void FordMachEBattery::update_values() {
     datalayer.battery.info.min_design_voltage_dV = MIN_PACK_VOLTAGE_108S_DV;
     datalayer.battery.info.max_cell_voltage_mV = MAX_CELL_VOLTAGE_LFP_MV;
   }
+  // Until the count matches a known pack the pack type is a guess: safety.cpp blocks charging meanwhile,
+  // unless the user selected the chemistry explicitly in the settings
+  const uint8_t cells = datalayer.battery.info.number_of_cells;
+  datalayer.battery.info.chemistry_pending =
+      !(cells == 90 || cells == 94 || cells == 96 || cells == 108) && !battery_chemistry_explicitly_selected();
 
   // Check vehicle specific safeties
   if (polled_12V < 11800) {
