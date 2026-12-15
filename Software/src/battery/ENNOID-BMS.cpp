@@ -36,7 +36,9 @@ void EnnoidBms::update_values() {
 
   datalayer.battery.status.temperature_max_dC = (tBms_cC / 10) - 1;
 
-  datalayer.battery.info.number_of_cells = numberOfCells;  // 1-192S
+  // The count comes straight from a CAN frame (up to 255), and only 192 cell voltages are kept
+  const uint8_t max_cells = sizeof(cellVoltages_mV) / sizeof(cellVoltages_mV[0]);
+  datalayer.battery.info.number_of_cells = numberOfCells < max_cells ? numberOfCells : max_cells;  // 1-192S
 
   datalayer.battery.status.cell_max_voltage_mV = cellVoltageMax_mV;
 
