@@ -44,8 +44,8 @@ class BmwSbox : public CanShunt {
   unsigned long LastAvgTime = 0;       // Last current storage time
   unsigned long ShuntLastSeen = 0;
 
-  uint32_t avg_mA_array[10];
-  uint32_t avg_sum;
+  int32_t avg_mA_array[10];  // Signed: discharge current is negative
+  int32_t avg_sum;
 
   uint8_t k;  //avg array pointer
 
