@@ -16,11 +16,7 @@
 #include "../network/network_status.h"
 #include "../utils/events.h"
 #include "../utils/logging.h"
-<<<<<<< ours
 #include "display_modes.h"
-=======
-#include "display_events.h"
->>>>>>> theirs
 #include "fonts.h"
 #include "ssd130x_init.h"
 
