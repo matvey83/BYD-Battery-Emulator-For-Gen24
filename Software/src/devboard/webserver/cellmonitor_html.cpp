@@ -177,7 +177,7 @@ if(!c.length){p=-1;V.textContent='Value: ...';T.textContent=j.n?j.n+' cells conf
 // E = bars laid out. The count is known up front, or the usual 96 until the pack reports it, so the bars keep their width as cells arrive.
 E=Math.max(j.n||96,d.length);
 const mn=Math.min(...c),mx=Math.max(...c),lo=mn-20,sc=180/(mx-mn+40),done=c.length==E,fm=d.indexOf(mn),fx=d.indexOf(mx),groups=moduleGroups(E,M);
-T.innerHTML='Min/Max: '+mn+'/'+mx+' mV<br>Delta: '+(mx-mn)+' mV'+(j.a?' (balancing now!)':'')+modulesRow(groups)+(!done?'<br>'+c.length+(j.n?' of '+j.n:'')+' cells read so far':j.n?'':'<br>'+c.length+' cells read, waiting for the pack to report its cell count');
+T.innerHTML='Min/Max: '+mn+'/'+mx+' mV<br>Delta: '+(mx-mn)+' mV'+(j.a?' (balancing now!)':'')+modulesRow(groups)+(!done?'<br>'+c.length+(j.n?' of '+j.n:'')+' cells read so far':j.n||groups?'':'<br>'+c.length+' cells read, waiting for the pack to report its cell count');
 const addBar=(parent,i)=>{
 const mV=d[i],e=document.createElement('div'),r=document.createElement('div');
 e.className='cell';
@@ -188,8 +188,8 @@ e.onclick=e.onmouseover=()=>S(i);
 // The 10% floor (+20 of 200) is intentional so only the gaps between module groups ever read as 0 height. No cell bar should ever be drawn at or near 0.
 r.style.height=(mV-lo)*sc+20+'px';
 if(b[i])r.style.borderColor='#0ff';
-// Only a spread marks a min or max, and while cells are missing only the first of each, so ties of the early cells do not light every bar.
-if(mx>mn&&(done?mV==mn||mV==mx:i==fm||i==fx)){e.style.borderColor='red';r.style.borderColor='red'}
+// Only a spread marks a min or max, and until the pack reports its cell count only the first of each, so ties of the early cells do not light every bar.
+if(mx>mn&&(done&&j.n?mV==mn||mV==mx:i==fm||i==fx)){e.style.borderColor='red';r.style.borderColor='red'}
 parent.appendChild(r);B[i]=r;C.appendChild(e);H(i,0)};
 if(!groups){
 for(let i=0;i<E;i++)addBar(G,i);
