@@ -295,6 +295,39 @@ TEST_F(ModuleGroupingDriverTest, Tesla3YFromCanFrames) {
   }
 }
 
+// A pack already mid-sequence at startup is grouped (display only) at its first wrap, one scan before the
+// count is set, and the count itself, which chemistry_pending depends on, still waits for the second.
+TEST_F(ModuleGroupingDriverTest, Tesla3YGroupsAtFirstWrapWhenStartedMidSequence) {
+  TeslaBattery pack;
+  pack.setup();
+  pack.handle_incoming_can_frame(EnergyWhenNewFrame(821));
+  for (uint8_t mux = 4; mux < 32; mux++) {
+    pack.handle_incoming_can_frame(BrickFrame(mux, 0x2A));
+  }
+  EXPECT_EQ(grouping(), Sizes{});
+  pack.handle_incoming_can_frame(BrickFrame(0, 0x2A));  // first wrap
+  EXPECT_EQ(datalayer.battery.info.number_of_cells, 0);
+  EXPECT_EQ(grouping(), LR);
+  pack.handle_incoming_can_frame(EnergyWhenNewFrame(821));  // a capacity update keeps it
+  EXPECT_EQ(grouping(), LR);
+  for (uint8_t mux = 1; mux < 32; mux++) {
+    pack.handle_incoming_can_frame(BrickFrame(mux, 0x2A));
+  }
+  pack.handle_incoming_can_frame(BrickFrame(0, 0x2A));  // second wrap sets the count
+  EXPECT_EQ(datalayer.battery.info.number_of_cells, 96);
+  EXPECT_EQ(grouping(), LR);
+}
+
+// A pack seen from its first page is not grouped before the count is set.
+TEST_F(ModuleGroupingDriverTest, Tesla3YNotGroupedEarlyWhenStartedAtFirstPage) {
+  TeslaBattery pack;
+  pack.setup();
+  pack.handle_incoming_can_frame(EnergyWhenNewFrame(821));
+  Scan(pack, 32);
+  EXPECT_EQ(datalayer.battery.info.number_of_cells, 0);
+  EXPECT_EQ(grouping(), Sizes{});
+}
+
 TEST_F(ModuleGroupingDriverTest, Tesla3YGroupingFollowsCapacityAndCount) {
   TeslaBattery pack;
   pack.setup();

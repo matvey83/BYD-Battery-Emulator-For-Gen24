@@ -1643,6 +1643,9 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
       if (mux >= 64) {
         break;  // never index past the cell array, will crash. mux is normally 0-31
       }
+      if (mux_first == 0xFF) {
+        mux_first = mux;
+      }
       if (rx_frame.data.u8[1] == 0x2A)  // full frame, 3 cell voltages
       {
         brick_volts = ((rx_frame.data.u8[3] << 8) | rx_frame.data.u8[2]) / 10;
@@ -1659,6 +1662,13 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
           }
           // Every scan after the first may raise the count: a pack that reports its bricks late or a few
           // modules at a time must not keep the count of its first, partial scan.
+          // A pack that was already mid-sequence at startup has reported every page up to mux_max by its first
+          // wrap. That count is not used for number_of_cells (and so not for chemistry_pending); it only lets the
+          // web page group the bars a scan earlier.
+          if (mux_zero_counter == 1u && mux_first != 0u && mux_max != 0u) {
+            provisional_bricks = 2 + 3 * mux_max + 1;
+            update_module_grouping();
+          }
           if (mux_zero_counter >= 2u && mux_max != mux_max_counted) {
             mux_max_counted = mux_max;
             datalayer_battery->info.number_of_cells = 2 + 3 * mux_max + 1;
