@@ -22,6 +22,8 @@ class SafetyFullSocTest : public ::testing::Test {
     datalayer.system.info.configured_batteries = 1;
     datalayer.system.info.CPU_free_heap = 200000;  // Keep the low-heap check quiet
     datalayer.battery_settings.soc_scaling_active = false;
+    emulator_pause_request_ON = false;  // Globals other suites leave behind
+    emulator_pause_status = NORMAL;
     battery_detected = true;
     battery2_detected = false;
     battery3_detected = false;
