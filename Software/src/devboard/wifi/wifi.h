@@ -38,6 +38,7 @@ void onWifiDisconnect(WiFiEvent_t event, WiFiEventInfo_t info);
 void init_WiFi_AP();
 
 extern bool wifiap_enabled;
+extern bool wifiap_auto_off;
 extern bool ap_active;
 extern bool espnow_enabled;
 // Optional list of ESP-NOW receiver MAC addresses. Any separator is accepted
