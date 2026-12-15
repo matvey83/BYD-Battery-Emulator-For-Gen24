@@ -2345,7 +2345,10 @@ static void send_main_page(AsyncWebServerRequest* request, bool live_only) {
 }
 
 void onOTAStart() {
-  ota_battery_was_paused = emulator_pause_request_ON;
+  // A retried upload calls this again before onOTAEnd; keep the state from before the first attempt.
+  if (!ota_active) {
+    ota_battery_was_paused = emulator_pause_request_ON;
+  }
 
   //try to Pause the battery
   setBatteryPause(true, false, EquipmentStop::UNCHANGED, false);
