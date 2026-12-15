@@ -154,7 +154,7 @@ const char panel[] =
 // next to invisible on the two pixel wide bars of a phone.
 const char page_script[] = R"html(<script>
 const g=i=>document.getElementById(i),G=g('graph'),V=g('val'),C=g('cells'),T=g('volt'),Y=g('lgd'),P=G.parentNode;
-let d=[],b=[],B=[],p=-1,t,M;
+let d=[],b=[],B=[],p=-1,t,M,E=0;
 const modulesRow=m=>m?'<br>Modules: '+m.length:'',
 moduleGroups=(n,m)=>{if(!m||m.length<2||m.reduce((a,x)=>a+x)!=n)return null;const g=[];let i=0;for(let k=0;k<m.length;k++){g.push({i0:i,i1:i+m[k],size:m[k],label:'M'+(k+1)});i+=m[k]}return g},
 moduleImbalance=(d,g)=>{const s=d.slice(g.i0,g.i1).filter(x=>x);return s.length?Math.max(...s)-Math.min(...s):0},
@@ -170,23 +170,26 @@ Y.style.background=k?'#0ff':'#f90';Y.hidden=!Y.textContent;
 G.classList.remove('grouped');
 const c=d.filter(x=>x);
 if(!c.length){p=-1;V.textContent='Value: ...';T.textContent=j.n?j.n+' cells configured, but cellvoltages not yet read':'Amount of cells unknown. Cellvoltages not yet read';return}
-const mn=Math.min(...c),mx=Math.max(...c),lo=mn-20,sc=180/(mx-mn+40);
-T.innerHTML='Min/Max: '+mn+'/'+mx+' mV<br>Delta: '+(mx-mn)+' mV'+(j.a?' (balancing now!)':'')+modulesRow(M)+(c.length<d.length||!j.n?'<br>'+c.length+(j.n?' of '+j.n:'')+' cells read so far':'');
+// E = bars laid out. The count is known up front, or the usual 96 until the pack reports it, so the bars keep their width as cells arrive.
+E=Math.max(j.n||96,d.length);
+const mn=Math.min(...c),mx=Math.max(...c),lo=mn-20,sc=180/(mx-mn+40),done=c.length==E,fm=d.indexOf(mn),fx=d.indexOf(mx);
+T.innerHTML='Min/Max: '+mn+'/'+mx+' mV<br>Delta: '+(mx-mn)+' mV'+(j.a?' (balancing now!)':'')+modulesRow(M)+(!done?'<br>'+c.length+(j.n?' of '+j.n:'')+' cells read so far':j.n?'':'<br>'+c.length+' cells read, waiting for the pack to report its cell count');
 const addBar=(parent,i)=>{
 const mV=d[i],e=document.createElement('div'),r=document.createElement('div');
 e.className='cell';
 r.className='bar';
-if(!mV){e.style.opacity=.5;e.innerHTML='Cell '+(i+1)+'<br>--';r.style.height='20px';r.style.background='#888';parent.appendChild(r);B[i]=r;C.appendChild(e);return}
+if(!mV){e.style.opacity=.5;e.innerHTML='Cell '+(i+1)+'<br>--';r.style.height='20px';r.style.background='#888';r.style.opacity=.3;parent.appendChild(r);B[i]=r;C.appendChild(e);return}
 e.innerHTML='<span'+(mV<3000?' class=lv>':'>')+'Cell '+(i+1)+'<br>'+mV+' mV</span>';
 e.onclick=e.onmouseover=()=>S(i);
 // The 10% floor (+20 of 200) is intentional so only the gaps between module groups ever read as 0 height. No cell bar should ever be drawn at or near 0.
 r.style.height=(mV-lo)*sc+20+'px';
 if(b[i])r.style.borderColor='#0ff';
-if(mV==mn||mV==mx){e.style.borderColor='red';r.style.borderColor='red'}
+// Only a spread marks a min or max, and while cells are missing only the first of each, so ties of the early cells do not light every bar.
+if(mx>mn&&(done?mV==mn||mV==mx:i==fm||i==fx)){e.style.borderColor='red';r.style.borderColor='red'}
 parent.appendChild(r);B[i]=r;C.appendChild(e);H(i,0)};
 const groups=moduleGroups(d.length,M);
 if(!groups){
-d.forEach((_,i)=>addBar(G,i));
+for(let i=0;i<E;i++)addBar(G,i);
 }else{
 G.classList.add('grouped');
 groups.forEach((gr,gi)=>{
@@ -212,7 +215,7 @@ fetch(U,{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>
 .then(()=>{P.style.opacity=ok?'':.5;clearTimeout(t);t=setTimeout(tick,w)})};
 G.onpointerdown=G.onpointermove=v=>{
 const r=G.getBoundingClientRect(),x=v.clientX-r.left-G.clientLeft+G.scrollLeft;
-const i=G.classList.contains('grouped')?cellAtGrouped(d.length,M,G.scrollWidth,x):(v.clientX-r.left-G.clientLeft)/G.scrollWidth*d.length|0;
+const i=G.classList.contains('grouped')?cellAtGrouped(d.length,M,G.scrollWidth,x):(v.clientX-r.left-G.clientLeft)/G.scrollWidth*E|0;
 i in d&&S(i)};
 document.addEventListener('visibilitychange',tick);
 draw(J);t=setTimeout(tick,wait(J))
