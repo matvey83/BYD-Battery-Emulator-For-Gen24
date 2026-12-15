@@ -281,6 +281,17 @@ class TeslaBatteryTest : public ::testing::Test {
 
 // ---- Pack snapshot, contactors and faults ----
 
+// The web page says chemistry is pending until the cell scan has published a count.
+TEST_F(TeslaBatteryTest, ChemistryIsPendingUntilCellCountKnown) {
+  LocalPack fresh;
+  fresh->update_values();
+  EXPECT_TRUE(datalayer.battery.info.chemistry_pending);
+
+  fresh->handle_incoming_can_frame(BrickFrame(35, 0x02));
+  fresh->update_values();
+  EXPECT_FALSE(datalayer.battery.info.chemistry_pending);
+}
+
 // The inverter stops at max_design_voltage_dV and min_design_voltage_dV.
 // On a Model 3 or Model Y, more than 101 cells selects LFP. Chassis 0 is
 // Model S and chassis 1 is Model X: a 108-cell scan still publishes the
