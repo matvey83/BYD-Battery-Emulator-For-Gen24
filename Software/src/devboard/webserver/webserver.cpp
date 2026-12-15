@@ -2048,6 +2048,9 @@ static bool render_live(CheckedHtml& content) {
         if (datalayer.battery.info.chemistry == battery_chemistry_enum::LFP) {
           content += " (LFP)";
         }
+        if (datalayer.battery.info.chemistry_pending) {
+          content += " (waiting for all cell data to load before determining battery chemistry)";
+        }
         content += "</h4>";
       }
 

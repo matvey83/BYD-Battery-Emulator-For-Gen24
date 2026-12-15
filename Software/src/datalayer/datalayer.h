@@ -58,8 +58,13 @@ struct DATALAYER_BATTERY_INFO_TYPE {
   /** uint8_t */
   /** Total number of cells in the pack */
   uint8_t number_of_cells = 0;
+<<<<<<< ours
   /** How the cells are grouped into modules, if the battery integration knows. See module_grouping.h */
   ModuleGrouping module_grouping;
+=======
+  /** True while the driver is still waiting for all cell data before it can decide the chemistry (display only) */
+  bool chemistry_pending = false;
+>>>>>>> theirs
 
   /** Other */
   /** Chemistry of the pack. Autodetect, or force specific chemistry */
