@@ -282,6 +282,9 @@ void send_cellmonitor_page(AsyncWebServerRequest* request) {
     request->send(response);
     return;
   }
-  request->send(200, "text/html", index_html,
-                [selected](const String& var) { return cellmonitor_processor(var, selected); });
+  // The page carries the script, so a stale copy from the browser cache would keep running old code.
+  AsyncWebServerResponse* page = request->beginResponse(
+      200, "text/html", index_html, [selected](const String& var) { return cellmonitor_processor(var, selected); });
+  page->addHeader("Cache-Control", "no-store");
+  request->send(page);
 }
