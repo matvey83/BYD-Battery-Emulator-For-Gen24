@@ -11,6 +11,8 @@ class SofarInverter : public CanInverterProtocol {
   void map_can_frame_to_variable(CAN_frame rx_frame);
   static constexpr const char* Name = "Sofar BMS (Extended) via CAN, Battery ID";
   bool supports_battery_id() { return true; }
+  // 0x30F byte 1 for a battery SoC in pptt
+  static uint8_t enable_flags_for(uint16_t soc_pptt);
 
  private:
   // State
