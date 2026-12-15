@@ -38,33 +38,36 @@ void append_uint(String& out, unsigned value, const char* suffix) {
   out += buffer;
 }
 
-/* Everything the page draws from, as JSON: d = cell millivolts, b = per cell balancing flags (cells
-   not read yet are left out of both), n = cells configured, a = the pack reports balancing active,
-   p = the pack reports balancing pending. A BMS can flag cells for balancing long before it
-   actually bleeds them; while the aggregate status reports that waiting state, the page labels the
+/* Everything the page draws from, as JSON: d = cell millivolts, b = per cell balancing flags (a cell
+   not read yet is 0 in both, so every cell keeps its place), n = cells configured, a = the pack
+   reports balancing active, p = the pack reports balancing pending. A BMS can flag cells for
+   balancing long before it actually bleeds them; while the aggregate status reports that waiting state, the page labels the
    flagged bars as pending instead. m = bricks per module, left out unless the battery integration
    knows the grouping (see module_grouping.h). The same text goes into the page and answers its
    polls. */
 void append_cell_json(String& out, const DATALAYER_BATTERY_TYPE& pack) {
   const uint8_t cells = pack.info.number_of_cells;
+  // A pack can report its cell count late (Tesla after its first scan, which can take minutes). Until
+  // then the cells received so far are drawn: up to the last one that has a voltage.
+  unsigned shown = cells;
+  if (shown == 0) {
+    shown = MAX_AMOUNT_CELLS;
+    while (shown > 0 && pack.status.cell_voltages_mV[shown - 1] == 0) {
+      shown--;
+    }
+  }
   const char* separator = "";
   out += "{\"d\":[";
-  for (uint8_t i = 0u; i < cells; i++) {
-    if (pack.status.cell_voltages_mV[i] == 0) {
-      continue;
-    }
+  for (unsigned i = 0u; i < shown; i++) {
     out += separator;
     append_uint(out, pack.status.cell_voltages_mV[i], "");
     separator = ",";
   }
   out += "],\"b\":[";
   separator = "";
-  for (uint8_t i = 0u; i < cells; i++) {
-    if (pack.status.cell_voltages_mV[i] == 0) {
-      continue;
-    }
+  for (unsigned i = 0u; i < shown; i++) {
     out += separator;
-    out += pack.status.cell_balancing_status.get(i) ? "1" : "0";
+    out += (pack.status.cell_voltages_mV[i] != 0 && pack.status.cell_balancing_status.get(i)) ? "1" : "0";
     separator = ",";
   }
   out += "],\"n\":";
@@ -127,7 +130,7 @@ const char panel[] =
 // A cell is selected rather than hovered, so one code path serves mouse, pen and touch. The
 // selection lights up the bar and the table cell and prints the cell number and voltage above the
 // graph, and it stays until another cell is picked, because a finger has no hover to end. It also
-// survives the refresh: every 20 s the page fetches fresh data and redraws in place, instead of
+// survives the refresh: every 20 s (1 s while cells are still arriving) the page fetches fresh data and redraws in place, instead of
 // reloading and forgetting the selection. A hidden tab does not poll; it catches up when shown
 // again. A failed poll dims the panel, so old values are not taken for fresh ones, and retries.
 //
@@ -154,38 +157,42 @@ const char panel[] =
 // next to invisible on the two pixel wide bars of a phone.
 const char page_script[] = R"html(<script>
 const g=i=>document.getElementById(i),G=g('graph'),V=g('val'),C=g('cells'),T=g('volt'),Y=g('lgd'),P=G.parentNode;
-let d=[],b=[],B=[],p=-1,t,M;
+let d=[],b=[],B=[],p=-1,t,M,E=0;
 const GAP=6,PAD=4;
 const modulesRow=m=>m?'<br>Modules: '+m.length:'',
 moduleGroups=(n,m)=>{if(!m||m.length<2||m.reduce((a,x)=>a+x)!=n)return null;const g=[];let i=0;for(let k=0;k<m.length;k++){g.push({i0:i,i1:i+m[k],size:m[k],label:'M'+(k+1)});i+=m[k]}return g},
-moduleImbalance=(d,g)=>Math.max(...d.slice(g.i0,g.i1))-Math.min(...d.slice(g.i0,g.i1)),
+moduleImbalance=(d,g)=>{const s=d.slice(g.i0,g.i1).filter(x=>x);return s.length?Math.max(...s)-Math.min(...s):0},
 imbalanceClass=v=>v>30?'red':v>10?'yellow':'',
 cellAtGrouped=(n,m,width,x)=>{x-=PAD;width-=2*PAD;if(!(x>=0&&x<width))return -1;const g=moduleGroups(n,m),inner=width-GAP*(g.length-1);if(inner<=0)return -1;const unit=inner/n;let acc=0,cell=0;for(let i=0;i<g.length;i++){if(i){if(x<acc+GAP)return -1;acc+=GAP}const w=unit*g[i].size;if(x<acc+w)return cell+Math.min(g[i].size-1,Math.max(0,(x-acc)/unit|0));acc+=w;cell+=g[i].size}return -1};
 const H=(j,o,z=b[j])=>{B[j].style.background=o?'#fff':z?'#0ff':'blue';C.children[j].style.background=o?z?'#066':'blue':''},
-S=i=>{if(p in d)H(p,0);H(p=i,1);V.textContent='Cell '+(i+1)+': '+d[i]+' mV'+(b[i]?' (balancing)':'')},
+S=i=>{if(!d[i])return;if(d[p])H(p,0);H(p=i,1);V.textContent='Cell '+(i+1)+': '+d[i]+' mV'+(b[i]?' (balancing)':'')},
 draw=j=>{
 d=j.d;b=j.b;M=j.m;B=[];G.textContent=C.textContent='';
 const k=b.some(x=>x);
 Y.textContent=k?(j.p?'Pending':'Balancing'):j.a?'Balancing is active now!':'';
 Y.style.background=k?'#0ff':'#f90';Y.hidden=!Y.textContent;
 G.classList.remove('grouped');
-if(!d.length){p=-1;V.textContent='Value: ...';T.textContent=j.n?j.n+' cells configured, but cellvoltages not yet read':'Amount of cells unknown. Cellvoltages not yet read';return}
-const mn=Math.min(...d),mx=Math.max(...d),lo=mn-20,sc=180/(mx-mn+40),groups=moduleGroups(d.length,M);
-T.innerHTML='Min/Max: '+mn+'/'+mx+' mV<br>Delta: '+(mx-mn)+' mV'+(j.a?' (balancing now!)':'')+modulesRow(groups);
+const c=d.filter(x=>x);
+if(!c.length){p=-1;V.textContent='Value: ...';T.textContent=j.n?j.n+' cells configured, but cellvoltages not yet read':'Amount of cells unknown. Cellvoltages not yet read';return}
+// E = bars laid out. The count is known up front, or the usual 96 until the pack reports it, so the bars keep their width as cells arrive.
+E=Math.max(j.n||96,d.length);
+const mn=Math.min(...c),mx=Math.max(...c),lo=mn-20,sc=180/(mx-mn+40),done=c.length==E,fm=d.indexOf(mn),fx=d.indexOf(mx),groups=moduleGroups(E,M);
+T.innerHTML='Min/Max: '+mn+'/'+mx+' mV<br>Delta: '+(mx-mn)+' mV'+(j.a?' (balancing now!)':'')+modulesRow(groups)+(!done?'<br>'+c.length+(j.n?' of '+j.n:'')+' cells read so far':j.n?'':'<br>'+c.length+' cells read, waiting for the pack to report its cell count');
 const addBar=(parent,i)=>{
-const mV=d[i],e=document.createElement('div');
+const mV=d[i],e=document.createElement('div'),r=document.createElement('div');
 e.className='cell';
+r.className='bar';
+if(!mV){e.style.opacity=.5;e.innerHTML='Cell '+(i+1)+'<br>--';r.style.height='20px';r.style.background='#888';r.style.opacity=.3;parent.appendChild(r);B[i]=r;C.appendChild(e);return}
 e.innerHTML='<span'+(mV<3000?' class=lv>':'>')+'Cell '+(i+1)+'<br>'+mV+' mV</span>';
 e.onclick=e.onmouseover=()=>S(i);
-const r=document.createElement('div');
-r.className='bar';
 // The 10% floor (+20 of 200) is intentional so only the gaps between module groups ever read as 0 height. No cell bar should ever be drawn at or near 0.
 r.style.height=(mV-lo)*sc+20+'px';
 if(b[i])r.style.borderColor='#0ff';
-if(mV==mn||mV==mx){e.style.borderColor='red';r.style.borderColor='red'}
+// Only a spread marks a min or max, and while cells are missing only the first of each, so ties of the early cells do not light every bar.
+if(mx>mn&&(done?mV==mn||mV==mx:i==fm||i==fx)){e.style.borderColor='red';r.style.borderColor='red'}
 parent.appendChild(r);B[i]=r;C.appendChild(e);H(i,0)};
 if(!groups){
-d.forEach((_,i)=>addBar(G,i));
+for(let i=0;i<E;i++)addBar(G,i);
 }else{
 G.classList.add('grouped');
 groups.forEach((gr,gi)=>{
@@ -203,16 +210,18 @@ const lab=document.createElement('div');lab.className='mlbl';lab.textContent=gr.
 const dl=document.createElement('div');dl.className='mdelta';dl.textContent=moduleImbalance(d,gr)+' mV';
 mod.appendChild(bars);mod.appendChild(br);mod.appendChild(lab);mod.appendChild(dl);
 G.appendChild(mod)})}
-p in d?S(p):(p=-1,V.textContent='Value: ...')},
-tick=()=>{clearTimeout(t);if(document.hidden)return;let w=5000;
-fetch(U,{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{draw(j);w=20000}).catch(()=>0)
-.then(()=>{P.style.opacity=w>5000?'':.5;clearTimeout(t);t=setTimeout(tick,w)})};
+d[p]?S(p):(p=-1,V.textContent='Value: ...')},
+// Every 1 s while cells are still arriving, then every 20 s. 20 s could be lowered, e.g. to 5 s.
+wait=j=>!j.n||j.d.filter(x=>x).length<j.n?1000:20000,
+tick=()=>{clearTimeout(t);if(document.hidden)return;let w=5000,ok=0;
+fetch(U,{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{draw(j);ok=1;w=wait(j)}).catch(()=>0)
+.then(()=>{P.style.opacity=ok?'':.5;clearTimeout(t);t=setTimeout(tick,w)})};
 G.onpointerdown=G.onpointermove=v=>{
 const r=G.getBoundingClientRect(),x=v.clientX-r.left-G.clientLeft+G.scrollLeft;
-const i=G.classList.contains('grouped')?cellAtGrouped(d.length,M,G.scrollWidth,x):(v.clientX-r.left-G.clientLeft)/G.scrollWidth*d.length|0;
+const i=G.classList.contains('grouped')?cellAtGrouped(d.length,M,G.scrollWidth,x):(v.clientX-r.left-G.clientLeft)/G.scrollWidth*E|0;
 i in d&&S(i)};
 document.addEventListener('visibilitychange',tick);
-draw(J);t=setTimeout(tick,20000)
+draw(J);t=setTimeout(tick,wait(J))
 </script>)html";
 
 String cellmonitor_processor(const String& var, unsigned selected) {
@@ -276,6 +285,9 @@ void send_cellmonitor_page(AsyncWebServerRequest* request) {
     request->send(response);
     return;
   }
-  request->send(200, "text/html", index_html,
-                [selected](const String& var) { return cellmonitor_processor(var, selected); });
+  // The page carries the script, so a stale copy from the browser cache would keep running old code.
+  AsyncWebServerResponse* page = request->beginResponse(
+      200, "text/html", index_html, [selected](const String& var) { return cellmonitor_processor(var, selected); });
+  page->addHeader("Cache-Control", "no-store");
+  request->send(page);
 }
