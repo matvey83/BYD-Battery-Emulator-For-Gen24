@@ -1,4 +1,5 @@
 #include "IMIEV-CZERO-ION-BATTERY.h"
+#include <algorithm>
 #include <cstring>  //for unit tests
 #include "../communication/can/comm_can.h"
 #include "../datalayer/datalayer.h"
@@ -48,12 +49,10 @@ void ImievCZeroIonBattery::
       max_temp_cel = cell_temperatures[i];  // Update max if we find a larger element
     }
   }
-  min_temp_cel = cell_temperatures[0];  // Initialize min with the first element of the array
-  for (int i = 1; i < m; i++) {
-    if (cell_temperatures[i] < min_temp_cel) {
-      if (min_temp_cel != -50.00f) {          //-50.00 means this sensor not connected
-        min_temp_cel = cell_temperatures[i];  // Update max if we find a smaller element
-      }
+  min_temp_cel = max_temp_cel;  // Start from the max, so all sensors not connected leaves min at -50.00 too
+  for (int i = 0; i < m; i++) {
+    if (cell_temperatures[i] != -50.00f && cell_temperatures[i] < min_temp_cel) {  //-50.00 means not connected
+      min_temp_cel = cell_temperatures[i];
     }
   }
 
@@ -127,10 +126,10 @@ void ImievCZeroIonBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
         temp1 = rx_frame.data.u8[1] - 50.0f;
       }
       if (rx_frame.data.u8[2] != 0) {
-        temp2 = rx_frame.data.u8[1] - 50.0f;
+        temp2 = rx_frame.data.u8[2] - 50.0f;
       }
       if (rx_frame.data.u8[3] != 0) {
-        temp3 = rx_frame.data.u8[1] - 50.0f;
+        temp3 = rx_frame.data.u8[3] - 50.0f;
       }
 
       voltage1 = (((rx_frame.data.u8[4] * 256.0f + rx_frame.data.u8[5]) * 0.005f) + 2.1f);
@@ -189,4 +188,5 @@ void ImievCZeroIonBattery::setup(void) {  // Performs one time setup at startup
   datalayer.battery.info.min_cell_voltage_mV = MIN_CELL_VOLTAGE_MV;
   datalayer.battery.info.max_cell_voltage_deviation_mV = MAX_CELL_DEVIATION_MV;
   datalayer.system.status.battery_allows_contactor_closing = true;
+  std::fill(std::begin(cell_temperatures), std::end(cell_temperatures), -50.00f);  // Slots no sensor maps to
 }
