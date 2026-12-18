@@ -10,8 +10,10 @@
 #include "../utils/events.h"
 #include "../utils/led_handler.h"
 #include "../utils/logging.h"
+#include "ap_window.h"
 
 bool wifiap_enabled = true;
+bool wifiap_auto_off = false;       // Also time the AP out with a custom password (APAUTOOFF)
 bool espnow_enabled = true;         //If true, allows battery emulator to send battery status by using ESPNow messages
 std::string espnow_peer_macs = "";  //Empty = broadcast, otherwise a list of receiver MAC addresses
 uint16_t wifi_channel = 0;
@@ -73,10 +75,10 @@ static bool ap_password_is_default() {
   return passwordAP == DEFAULT_AP_PASSWORD;
 }
 
-// Shut the AP down once it has been running with the factory-default password
-// for longer than the provisioning window.
+// Shut the AP down once it has been running with the factory-default password,
+// or with the auto-off setting on, for longer than the provisioning window.
 static void check_ap_provisioning_window() {
-  if (!ap_active || !ap_password_is_default()) {
+  if (!ap_active || !ap_window_applies(ap_password_is_default(), wifiap_auto_off, wifi_connected())) {
     return;
   }
   if (millis() - ap_started_at < AP_PROVISIONING_WINDOW_MS) {
@@ -85,16 +87,21 @@ static void check_ap_provisioning_window() {
   if (WiFi.softAPgetStationNum() > 0) {
     return;  // a client is connected: don't cut off an active provisioning session
   }
+  const bool default_password = ap_password_is_default();
   // Direct log so EVERY expiry produces a log/syslog line, not just the first per
   // boot (set_event only emits its log line on the inactive->active transition).
   LOG_SET_NEXT_SEVERITY(5);  // notice
-  logging.println("AP provisioning window expired (factory-default AP password), disabling access point.");
+  logging.println(default_password
+                      ? "AP provisioning window expired (factory-default AP password), disabling access point."
+                      : "Access point auto-off after 5 minutes, disabling access point.");
   WiFi.softAPdisconnect(true);  // stop the AP and drop the AP bit from the WiFi mode; STA stays up
   ap_active = false;
   ap_provisioning_expired = true;
-  // The advance warning is about a *running* AP; the timeout event below takes over from here.
-  clear_event(EVENT_WIFI_AP_PASSWORD_DEFAULT);
-  set_event(EVENT_WIFI_AP_PROVISION_TIMEOUT, 0);
+  if (default_password) {
+    // The advance warning is about a *running* AP; the timeout event below takes over from here.
+    clear_event(EVENT_WIFI_AP_PASSWORD_DEFAULT);
+    set_event(EVENT_WIFI_AP_PROVISION_TIMEOUT, 0);
+  }
 }
 
 // STA is configured only when the user has actually configured credentials.
@@ -318,7 +325,7 @@ void wifi_monitor() {
           logging.println("No previous OK connection, force a full connection attempt...");
           // Don't resurrect the rescue AP if its provisioning window already
           // expired with the factory-default password still in place.
-          if (!ap_provisioning_expired) {
+          if (ap_may_restart(ap_provisioning_expired, ap_password_is_default())) {
             wifiap_enabled = true;
             WiFi.mode(WIFI_AP_STA);
             init_WiFi_AP();

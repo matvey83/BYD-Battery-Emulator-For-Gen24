@@ -915,6 +915,10 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
     return settings.getBool("WIFIAPENABLED", wifiap_enabled) ? "checked" : "";
   }
 
+  if (var == "APAUTOOFF") {
+    return settings.getBool("APAUTOOFF") ? "checked" : "";
+  }
+
   if (var == "APPASSWORD") {
     return String("");
   }
@@ -2239,6 +2243,9 @@ String qnhck_zero_text(uint16_t zero_mV) {
 
         <label>Broadcast Wi-Fi Access Point: </label>
         <input type='checkbox' name='WIFIAPENABLED' value='on' %WIFIAPENABLED% />
+
+        <label>Turn Access Point off 5 min after start (when Wi-Fi is connected): </label>
+        <input type='checkbox' name='APAUTOOFF' value='on' %APAUTOOFF% />
 
         <label>Access Point password: </label>
         <input type='password' name='APPASSWORD' value="%APPASSWORD%" autocomplete="new-password"
