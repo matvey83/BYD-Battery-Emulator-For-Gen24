@@ -1180,7 +1180,7 @@ void TeslaBattery::
   if ((datalayer.system.status.inverter_allows_contactor_closing == true) &&
       (datalayer.system.status.system_status != FAULT) && (!datalayer.system.info.equipment_stop_active)) {
     // Carry on: 0x221 mode selected by the 0x221 mode test (DRIVE by default) & reset power down timer
-    vehicleState = test_221_mode;
+    vehicleState = test_221_mode.load(std::memory_order_relaxed);
     powerDownSeconds = 9;
   } else {
     // Faulted state, or inverter blocks contactor closing
@@ -2891,30 +2891,29 @@ bool TeslaBattery::set_221_test_mode(uint8_t mode) {
   if (!supports_221_mode_test()) {
     return false;
   }
+  // Only store the selection. update_values() is the sole writer of vehicleState: it applies the
+  // selection on its next run while the contactors are allowed to close, and the shutdown sequence
+  // keeps overriding it otherwise. Writing vehicleState here (from the web task) could race with
+  // the shutdown sequence in update_values() and send the selected mode while contactors are
+  // commanded open.
   switch (mode) {
     case 0:
-      test_221_mode = CAR_DRIVE;
-      break;
+      test_221_mode.store(CAR_DRIVE, std::memory_order_relaxed);
+      return true;
     case 1:
-      test_221_mode = ACCESSORY;
-      break;
+      test_221_mode.store(ACCESSORY, std::memory_order_relaxed);
+      return true;
     case 2:
-      test_221_mode = CONDITIONING;
-      break;
+      test_221_mode.store(CONDITIONING, std::memory_order_relaxed);
+      return true;
     default:
       return false;
   }
-  // Apply right away when the contactors are allowed to close. While the shutdown sequence runs
-  // (equipment stop, fault, inverter blocks closing) vehicleState is left alone, so it keeps overriding.
-  if ((datalayer.system.status.inverter_allows_contactor_closing == true) &&
-      (datalayer.system.status.system_status != FAULT) && (!datalayer.system.info.equipment_stop_active)) {
-    vehicleState = test_221_mode;
-  }
-  return true;
 }
 
 uint8_t TeslaBattery::get_221_test_mode() {
-  return test_221_mode == ACCESSORY ? 1 : (test_221_mode == CONDITIONING ? 2 : 0);
+  const uint8_t mode = test_221_mode.load(std::memory_order_relaxed);
+  return mode == ACCESSORY ? 1 : (mode == CONDITIONING ? 2 : 0);
 }
 
 uint8_t TeslaBattery::get_221_commanded_mode() {

@@ -86,24 +86,66 @@ TEST_F(Tesla221ModeTest, DefaultsToDriveOnBoot) {
   ExpectAll(Transmit(500), 3);
 }
 
-TEST_F(Tesla221ModeTest, SwitchesTransmittedFramesImmediately) {
+TEST_F(Tesla221ModeTest, SwitchesTransmittedFramesOnNextUpdateValues) {
   pack_->update_values();
   ExpectAll(Transmit(200), 3);
 
   ASSERT_TRUE(pack_->set_221_test_mode(2));  // Conditioning
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
+  pack_->update_values();
   EXPECT_EQ(pack_->get_221_commanded_mode(), 2);
   ExpectAll(Transmit(200), 1);
 
   ASSERT_TRUE(pack_->set_221_test_mode(1));  // Accessory
   EXPECT_EQ(pack_->get_221_test_mode(), 1);
+  pack_->update_values();
   EXPECT_EQ(pack_->get_221_commanded_mode(), 1);
   ExpectAll(Transmit(200), 2);
 
   ASSERT_TRUE(pack_->set_221_test_mode(0));  // Drive
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  pack_->update_values();
   EXPECT_EQ(pack_->get_221_commanded_mode(), 0);
   ExpectAll(Transmit(200), 3);
+}
+
+TEST_F(Tesla221ModeTest, SetModeAloneDoesNotWriteCommandedMode) {
+  pack_->update_values();
+  ExpectAll(Transmit(200), 3);  // Drive
+
+  // Normally (contactors allowed): the setter stores the selection, but the commanded mode and the
+  // transmitted frames only change on the next update_values().
+  ASSERT_TRUE(pack_->set_221_test_mode(2));  // Conditioning
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+  EXPECT_EQ(pack_->get_221_commanded_mode(), 0);
+  ExpectAll(Transmit(200), 3);
+  pack_->update_values();
+  EXPECT_EQ(pack_->get_221_commanded_mode(), 2);
+  ExpectAll(Transmit(200), 1);
+
+  ASSERT_TRUE(pack_->set_221_test_mode(1));  // Accessory
+  EXPECT_EQ(pack_->get_221_commanded_mode(), 2);
+  ExpectAll(Transmit(200), 1);
+  pack_->update_values();
+  EXPECT_EQ(pack_->get_221_commanded_mode(), 1);
+
+  // During shutdown: the setter never touches the commanded mode, whatever the gate does between calls.
+  datalayer.system.info.equipment_stop_active = true;
+  pack_->update_values();
+  EXPECT_EQ(pack_->get_221_commanded_mode(), 1);  // shutdown ACCESSORY
+  pack_->update_values();
+  pack_->update_values();
+  const uint8_t before = pack_->get_221_commanded_mode();
+  ASSERT_TRUE(pack_->set_221_test_mode(0));  // Drive
+  ASSERT_TRUE(pack_->set_221_test_mode(2));  // Conditioning
+  EXPECT_EQ(pack_->get_221_commanded_mode(), before);
+  ExpectAll(Transmit(200), before == 1 ? 2 : 0);
+
+  // Gate flips to allowed and back before the next update_values(): still no change from the setter.
+  datalayer.system.info.equipment_stop_active = false;
+  ASSERT_TRUE(pack_->set_221_test_mode(2));
+  datalayer.system.info.equipment_stop_active = true;
+  EXPECT_EQ(pack_->get_221_commanded_mode(), before);
 }
 
 TEST_F(Tesla221ModeTest, SelectionIsPickedUpByUpdateValues) {
@@ -119,6 +161,7 @@ TEST_F(Tesla221ModeTest, ConditioningFrameKeepsDriveLvRailsAndValidChecksum) {
   pack_->update_values();
   std::vector<CAN_frame> drive = Transmit(200);
   ASSERT_TRUE(pack_->set_221_test_mode(2));
+  pack_->update_values();
   std::vector<CAN_frame> cond = Transmit(200);
   ASSERT_GE(drive.size(), 2u);
   ASSERT_GE(cond.size(), 2u);

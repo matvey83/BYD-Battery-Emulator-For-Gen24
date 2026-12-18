@@ -1,8 +1,10 @@
 #ifndef TESLA_BATTERY_H
 #define TESLA_BATTERY_H
+#include <atomic>
 #include "../datalayer/datalayer.h"
 #include "../datalayer/datalayer_extended.h"
 #include "CanBattery.h"
+
 #include "TESLA-HTML.h"
 
 // Little-endian (Intel) signal from an 8 byte CAN payload: start bit and length as in a DBC "start|len@1+"
@@ -215,8 +217,9 @@ class TeslaBattery : public CanBattery {
   static const uint8_t ACCESSORY = 2;
   static const uint8_t GOING_DOWN = 3;
   static const uint8_t CONDITIONING = 4;
-  uint8_t test_221_mode = CAR_DRIVE;  // 0x221 mode test selection (Drive, Accessory or Conditioning)
-  uint8_t powerDownSeconds = 9;       // Car power down (i.e. contactor open) tracking timer, 3 seconds per sendingState
+  // 0x221 mode test selection (Drive, Accessory or Conditioning). Written by the web task, read by update_values().
+  std::atomic<uint8_t> test_221_mode{CAR_DRIVE};
+  uint8_t powerDownSeconds = 9;  // Car power down (i.e. contactor open) tracking timer, 3 seconds per sendingState
   //0x2E1 VCFRONT_status, 6 mux tracker
   uint8_t muxNumber_TESLA_2E1 = 0;
   //0x334 UI
