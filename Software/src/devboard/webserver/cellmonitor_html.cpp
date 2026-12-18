@@ -170,8 +170,8 @@ Y.textContent=k?(j.p?'Pending':'Balancing'):j.a?'Balancing is active now!':'';
 Y.style.background=k?'#0ff':'#f90';Y.hidden=!Y.textContent;
 G.classList.remove('grouped');
 if(!d.length){p=-1;V.textContent='Value: ...';T.textContent=j.n?j.n+' cells configured, but cellvoltages not yet read':'Amount of cells unknown. Cellvoltages not yet read';return}
-const mn=Math.min(...d),mx=Math.max(...d),lo=mn-20,sc=180/(mx-mn+40);
-T.innerHTML='Min/Max: '+mn+'/'+mx+' mV<br>Delta: '+(mx-mn)+' mV'+(j.a?' (balancing now!)':'')+modulesRow(M);
+const mn=Math.min(...d),mx=Math.max(...d),lo=mn-20,sc=180/(mx-mn+40),groups=moduleGroups(d.length,M);
+T.innerHTML='Min/Max: '+mn+'/'+mx+' mV<br>Delta: '+(mx-mn)+' mV'+(j.a?' (balancing now!)':'')+modulesRow(groups);
 const addBar=(parent,i)=>{
 const mV=d[i],e=document.createElement('div');
 e.className='cell';
@@ -184,7 +184,6 @@ r.style.height=(mV-lo)*sc+20+'px';
 if(b[i])r.style.borderColor='#0ff';
 if(mV==mn||mV==mx){e.style.borderColor='red';r.style.borderColor='red'}
 parent.appendChild(r);B[i]=r;C.appendChild(e);H(i,0)};
-const groups=moduleGroups(d.length,M);
 if(!groups){
 d.forEach((_,i)=>addBar(G,i));
 }else{
