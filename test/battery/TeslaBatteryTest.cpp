@@ -1612,6 +1612,92 @@ TEST_F(TeslaBatteryTest, OpenContactorsReportTheStackVoltage) {
   EXPECT_EQ(EventState(EVENT_BATTERY_FUSE), EVENT_STATE_ACTIVE);
 }
 
+// Precharge (0x212 CLOSING, 3): the link is ramping up from 0, not the pack, so the brick sum is
+// published and the undervoltage limit stays off it. The fuse check reads the raw 0x132 DC link.
+// CLOSED keeps 0x132.
+TEST_F(TeslaBatteryTest, PrechargeReportsTheStackVoltage) {
+  reset_all_events();
+  for (int i = 0; i < 96; i++) {
+    datalayer.battery.status.cell_voltages_mV[i] = 4051;
+  }
+  datalayer.battery.info.number_of_cells = 96;
+
+  pack_->handle_incoming_can_frame(BmsStatus(3));     // CLOSING
+  pack_->handle_incoming_can_frame(HvBus(12000, 0));  // 120.0 V, link still ramping
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.status.voltage_dV, 3888);  // 96 * 4051 mV
+  EXPECT_GE(datalayer.battery.status.voltage_dV, datalayer.battery.info.min_design_voltage_dV);
+
+  pack_->handle_incoming_can_frame(HvBus(300, 0));  // 3.0 V, inside the fuse window
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.status.voltage_dV, 3888);
+  EXPECT_EQ(EventState(EVENT_BATTERY_FUSE), EVENT_STATE_ACTIVE);
+
+  pack_->handle_incoming_can_frame(BmsStatus(4));  // CLOSED
+  pack_->handle_incoming_can_frame(HvBus(38850, 0));
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.status.voltage_dV, 3885);
+}
+
+// Only OPEN (1) and CLOSING (3) publish the brick sum. Every other 0x212 state keeps the 0x132 DC link,
+// as upstream does: SNA (0), OPENING (2), CLOSED (4), WELDED (5) and BLOCKED (6).
+TEST_F(TeslaBatteryTest, OnlyOpenAndClosingContactorsReportTheStackVoltage) {
+  for (int i = 0; i < 96; i++) {
+    datalayer.battery.status.cell_voltages_mV[i] = 4051;
+  }
+  datalayer.battery.info.number_of_cells = 96;
+  pack_->handle_incoming_can_frame(HvBus(12000, 0));  // 120.0 V
+
+  for (uint8_t state : {1, 3}) {  // OPEN, CLOSING
+    pack_->handle_incoming_can_frame(BmsStatus(state));
+    pack_->update_values();
+    EXPECT_EQ(datalayer.battery.status.voltage_dV, 3888) << "state " << int(state);  // 96 * 4051 mV
+  }
+  for (uint8_t state : {0, 2, 4, 5, 6}) {  // SNA, OPENING, CLOSED, WELDED, BLOCKED
+    pack_->handle_incoming_can_frame(BmsStatus(state));
+    pack_->update_values();
+    EXPECT_EQ(datalayer.battery.status.voltage_dV, 1200) << "state " << int(state);
+  }
+}
+
+// A pack that really is low during precharge (CLOSING) still reports below min_design_voltage_dV,
+// because the brick sum is the true pack voltage. The safety layer is not run here, so check the voltage.
+TEST_F(TeslaBatteryTest, LowPackDuringPrechargeStaysBelowTheUndervoltageLimit) {
+  reset_all_events();
+  for (int i = 0; i < 96; i++) {
+    datalayer.battery.status.cell_voltages_mV[i] = 2800;
+  }
+  datalayer.battery.info.number_of_cells = 96;
+
+  pack_->handle_incoming_can_frame(BmsStatus(3));   // CLOSING
+  pack_->handle_incoming_can_frame(HvBus(300, 0));  // 3.0 V, link still ramping
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.status.voltage_dV, 2688);  // 96 * 2800 mV
+  EXPECT_EQ(datalayer.battery.info.min_design_voltage_dV, 2850);
+  EXPECT_LT(datalayer.battery.status.voltage_dV, datalayer.battery.info.min_design_voltage_dV);
+}
+
+// A blown pyrofuse keeps the DC link from rising, so precharge (CLOSING) never completes. The fuse check
+// reads the raw 0x132 DC link, so it still fires while the brick sum is published as voltage_dV.
+TEST_F(TeslaBatteryTest, FuseEventDuringPrechargeFollowsTheRawDcLink) {
+  reset_all_events();
+  for (int i = 0; i < 96; i++) {
+    datalayer.battery.status.cell_voltages_mV[i] = 4051;
+  }
+  datalayer.battery.info.number_of_cells = 96;
+
+  pack_->handle_incoming_can_frame(BmsStatus(3));   // CLOSING
+  pack_->handle_incoming_can_frame(HvBus(300, 0));  // 3.0 V, 30 dV, inside the fuse window
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.status.voltage_dV, 3888);  // 96 * 4051 mV
+  EXPECT_EQ(EventState(EVENT_BATTERY_FUSE), EVENT_STATE_ACTIVE);
+
+  pack_->handle_incoming_can_frame(HvBus(38850, 0));  // 388.5 V, normal
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.status.voltage_dV, 3888);
+  EXPECT_EQ(EventState(EVENT_BATTERY_FUSE), EVENT_STATE_INACTIVE);
+}
+
 // String tables are indexed by raw CAN values; past the end must read "UNKNOWN", not off the table.
 TEST_F(TeslaBatteryTest, HtmlStringLookupsStayInsideTheTable) {
   EXPECT_STREQ(getContactorText(5), "CLOSED");
