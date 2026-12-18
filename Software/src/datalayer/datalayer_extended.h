@@ -374,7 +374,7 @@ struct DATALAYER_INFO_RIVIAN {
 // (nominal_full_held_x10, battery_beginning_of_life, cac_*_x10 ...).
 struct DATALAYER_INFO_TESLA {
   // Alert-matrix (DTC) fault flags for the Faults web page; mapped from tesla-m3-pack-findings (fw 2019.20.4.2)
-  bool BMS_alertMatrixActive[100];
+  bool BMS_alertMatrixActive[102];  // 0..99 original slots, 100 = BMS_a067, 101 = BMS_a068
   bool PCS_alertMatrixActive[94];
   bool CP_alertMatrixActive[96];
 

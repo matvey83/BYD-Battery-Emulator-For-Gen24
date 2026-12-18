@@ -297,6 +297,9 @@ void init_events(void) {
   events.entries[EVENT_GPIO_CONFLICT].level = EVENT_LEVEL_ERROR;
   events.entries[EVENT_GPIO_NOT_DEFINED].level = EVENT_LEVEL_ERROR;
   events.entries[EVENT_INVERTER_REBOOT_DECLINED].level = EVENT_LEVEL_WARNING;
+  set_battery_event_level(EVENT_TESLA_BLEED_FET_FAILURE, EVENT_LEVEL_WARNING);
+  set_battery_event_level(EVENT_TESLA_CAC_IMBALANCE, EVENT_LEVEL_WARNING);
+  set_battery_event_level(EVENT_TESLA_BRICK_IMBALANCE, EVENT_LEVEL_WARNING);
 }
 
 void set_event(EVENTS_ENUM_TYPE event, int16_t data) {
@@ -622,6 +625,12 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
       return "CELL VOLTAGE CRITICALLY HIGH! Not possible to continue. Inspect battery!";
     case EVENT_CELL_DEVIATION_HIGH:
       return "Large cell voltage deviation! Check balancing of cells";
+    case EVENT_TESLA_BLEED_FET_FAILURE:
+      return "Tesla BMS reports a cell bleed FET failure (BMS_a131). Cell balancing may not work. Check battery!";
+    case EVENT_TESLA_CAC_IMBALANCE:
+      return "Tesla BMS reports CAC imbalance limiting or limp mode (BMS_a067/BMS_a068). Check battery balancing!";
+    case EVENT_TESLA_BRICK_IMBALANCE:
+      return "Tesla BMS reports brick voltage or SOC imbalance (BMS_a062/BMS_a064). Check battery balancing!";
     case EVENT_UNKNOWN_EVENT_SET:
       return "An unknown event was set! Review your code!";
     case EVENT_DUMMY_INFO:
