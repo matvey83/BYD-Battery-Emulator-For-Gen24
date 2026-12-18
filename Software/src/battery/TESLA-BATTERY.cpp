@@ -1179,8 +1179,8 @@ void TeslaBattery::
   //Safety checks for CAN message sending
   if ((datalayer.system.status.inverter_allows_contactor_closing == true) &&
       (datalayer.system.status.system_status != FAULT) && (!datalayer.system.info.equipment_stop_active)) {
-    // Carry on: 0x221 DRIVE state & reset power down timer
-    vehicleState = CAR_DRIVE;
+    // Carry on: 0x221 mode selected by the 0x221 mode test (DRIVE by default) & reset power down timer
+    vehicleState = test_221_mode;
     powerDownSeconds = 9;
   } else {
     // Faulted state, or inverter blocks contactor closing
@@ -2561,6 +2561,14 @@ void TeslaBattery::transmit_can(unsigned long currentMillis) {
         generateMuxFrameCounterChecksum(TESLA_221_ACCESSORY_Mux1, frameCounter_TESLA_221, 52, 4, 56, 8);
         transmit_can_frame(&TESLA_221_ACCESSORY_Mux1);
       }
+    } else if (vehicleState == CONDITIONING) {
+      if (alternateMux) {
+        generateMuxFrameCounterChecksum(TESLA_221_CONDITIONING_Mux0, frameCounter_TESLA_221, 52, 4, 56, 8);
+        transmit_can_frame(&TESLA_221_CONDITIONING_Mux0);
+      } else {
+        generateMuxFrameCounterChecksum(TESLA_221_CONDITIONING_Mux1, frameCounter_TESLA_221, 52, 4, 56, 8);
+        transmit_can_frame(&TESLA_221_CONDITIONING_Mux1);
+      }
     } else if (vehicleState == GOING_DOWN) {
       if (alternateMux) {
         generateMuxFrameCounterChecksum(TESLA_221_GOING_DOWN_Mux0, frameCounter_TESLA_221, 52, 4, 56, 8);
@@ -2876,6 +2884,51 @@ void printDebugIfActive(uint8_t symbol, const char* message) {
   if (symbol == 1) {
     logging.print("Error: ");
     logging.println(message);
+  }
+}
+
+bool TeslaBattery::set_221_test_mode(uint8_t mode) {
+  if (!supports_221_mode_test()) {
+    return false;
+  }
+  switch (mode) {
+    case 0:
+      test_221_mode = CAR_DRIVE;
+      break;
+    case 1:
+      test_221_mode = ACCESSORY;
+      break;
+    case 2:
+      test_221_mode = CONDITIONING;
+      break;
+    default:
+      return false;
+  }
+  // Apply right away when the contactors are allowed to close. While the shutdown sequence runs
+  // (equipment stop, fault, inverter blocks closing) vehicleState is left alone, so it keeps overriding.
+  if ((datalayer.system.status.inverter_allows_contactor_closing == true) &&
+      (datalayer.system.status.system_status != FAULT) && (!datalayer.system.info.equipment_stop_active)) {
+    vehicleState = test_221_mode;
+  }
+  return true;
+}
+
+uint8_t TeslaBattery::get_221_test_mode() {
+  return test_221_mode == ACCESSORY ? 1 : (test_221_mode == CONDITIONING ? 2 : 0);
+}
+
+uint8_t TeslaBattery::get_221_commanded_mode() {
+  switch (vehicleState) {
+    case ACCESSORY:
+      return 1;
+    case CONDITIONING:
+      return 2;
+    case GOING_DOWN:
+      return 3;
+    case CAR_OFF:
+      return 4;
+    default:
+      return 0;
   }
 }
 
