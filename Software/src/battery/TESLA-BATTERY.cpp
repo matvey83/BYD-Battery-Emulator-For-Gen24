@@ -503,7 +503,6 @@ void TeslaBattery::
 
   balancing_detector.update(millis(), datalayer_battery->status.current_dA, datalayer_battery->status.cell_voltages_mV,
                             datalayer_battery->info.number_of_cells, datalayer_battery->status.balancing_inference);
-  datalayer_battery->status.balancing_status = balancing_status_from(datalayer_battery->status.balancing_inference);
 
   datalayer_battery->status.remaining_capacity_Wh =
       soc_hold.expired ? 0

@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <algorithm>
 
 #include "../Software/src/battery/balancing_detector.h"
 
@@ -125,23 +126,134 @@ TEST(BalancingDetector, CellCountChangeStartsOver) {
   EXPECT_EQ(pack.out.phase, BalancingRestPhase::Settling);
   EXPECT_EQ(pack.out.phase_s, 0u);
 }
+// Same pack as Pack, but the clock starts at start_ms, so millis() can wrap during the rest
+static void run_from(Pack& pack, uint32_t start_ms, uint32_t seconds, int32_t current_dA = 0) {
+  for (uint32_t s = 0; s < seconds; s++, pack.now_s++) {
+    const float hours = pack.now_s / 3600.0f;
+    for (uint8_t i = 0; i < CELLS; i++) {
+      const bool high = i % 10 == 3;
+      const float mV = pack.base_mV + (i % 4) + (high ? pack.high_extra_mV : 0) + pack.drift_mV_h * hours +
+                       (high ? pack.bleed_mV_h * hours : 0) + (int)((pack.now_s * 7 + i * 13) % 3) - 1;
+      pack.cells[i] = (uint16_t)(mV + 0.5f);
+    }
+    pack.detector.update(start_ms + pack.now_s * 1000u, current_dA, pack.cells, CELLS, pack.out);
+  }
+}
 
-TEST(BalancingDetector, BalancingStatusFollowsTheCurrentRest) {
+TEST(BalancingDetector, MillisWraparoundKeepsTheRestTiming) {
+  Pack plain;
+  plain.bleed_mV_h = -2.0f;
+  Pack wrapped;
+  wrapped.bleed_mV_h = -2.0f;
+  const uint32_t start = 0u - 30u * 60u * 1000u;  // Wraps 30 minutes into settling
+  run_from(plain, 0, 44 * 60);
+  run_from(wrapped, start, 44 * 60);
+  EXPECT_EQ(wrapped.out.phase, BalancingRestPhase::Settling);
+  EXPECT_EQ(wrapped.out.phase_s, plain.out.phase_s);
+  run_from(plain, 0, 2 * HOUR);
+  run_from(wrapped, start, 2 * HOUR);
+  EXPECT_EQ(wrapped.out.phase, BalancingRestPhase::Measuring);
+  EXPECT_EQ(wrapped.out.phase_s, plain.out.phase_s);
+  EXPECT_EQ(wrapped.out.verdict, BalancingVerdict::None);
+  run_from(plain, 0, 2 * HOUR + 5 * 60);
+  run_from(wrapped, start, 2 * HOUR + 5 * 60);
+  EXPECT_EQ(wrapped.out.verdict, BalancingVerdict::Detected);
+  EXPECT_EQ(wrapped.out.verdict, plain.out.verdict);
+  EXPECT_EQ(wrapped.out.spread_start_mV, plain.out.spread_start_mV);
+  EXPECT_EQ(wrapped.out.spread_end_mV, plain.out.spread_end_mV);
+
+  // Wrap during measuring: rest starts 3 h before the wrap
+  Pack late;
+  late.bleed_mV_h = -2.0f;
+  const uint32_t late_start = 0u - 3u * HOUR * 1000u;
+  Pack plain_late;
+  plain_late.bleed_mV_h = -2.0f;
+  run_from(late, late_start, 45 * 60 + 4 * HOUR);
+  run_from(plain_late, 0, 45 * 60 + 4 * HOUR);
+  EXPECT_EQ(late.out.verdict, BalancingVerdict::Detected);
+  EXPECT_EQ(late.out.verdict, plain_late.out.verdict);
+  EXPECT_EQ(late.out.phase_s, plain_late.out.phase_s);
+  EXPECT_EQ(late.out.spread_end_mV, plain_late.out.spread_end_mV);
+}
+
+TEST(BalancingDetector, PartialZeroReadingsDoNotDisturbTheBaseline) {
+  Pack plain;
+  plain.bleed_mV_h = -2.0f;
+  Pack partial;
+  partial.bleed_mV_h = -2.0f;
+  run_from(plain, 0, 45 * 60 + HOUR);
+  run_from(partial, 0, 45 * 60 + HOUR);
+  // Cells 3 and 20 read 0 mV for five minutes while measuring
+  const uint32_t until = 45 * 60 + 2 * HOUR + 5 * 60;
+  while (plain.now_s < until) {
+    run_from(plain, 0, 1);
+    const uint32_t s = partial.now_s;
+    const float hours = s / 3600.0f;
+    for (uint8_t i = 0; i < CELLS; i++) {
+      const bool high = i % 10 == 3;
+      const float mV = partial.base_mV + (i % 4) + (high ? partial.high_extra_mV : 0) + partial.drift_mV_h * hours +
+                       (high ? partial.bleed_mV_h * hours : 0) + (int)((s * 7 + i * 13) % 3) - 1;
+      partial.cells[i] = (s < 45 * 60 + HOUR + 5 * 60 && (i == 3 || i == 20)) ? 0 : (uint16_t)(mV + 0.5f);
+    }
+    partial.detector.update(s * 1000u, 0, partial.cells, CELLS, partial.out);
+    partial.now_s++;
+    EXPECT_EQ(partial.out.phase, BalancingRestPhase::Measuring);
+  }
+  EXPECT_EQ(partial.out.verdict, BalancingVerdict::Detected);
+  EXPECT_EQ(partial.out.spread_start_mV, plain.out.spread_start_mV);
+  EXPECT_NEAR(partial.out.spread_end_mV, plain.out.spread_end_mV, 1);
+}
+
+TEST(BalancingDetector, CellNeverReadEndsTheRest) {
+  BalancingDetector fresh;
+  BalancingInference out;
+  uint16_t cells[CELLS];
+  std::fill(cells, cells + CELLS, 4100);
+  cells[5] = 0;  // Never read since boot
+  fresh.update(0, 0, cells, CELLS, out);
+  EXPECT_EQ(out.phase, BalancingRestPhase::NotAtRest);
+}
+
+TEST(BalancingDetector, InvalidCellCountsAreIgnored) {
   Pack pack;
   pack.bleed_mV_h = -2.0f;
   pack.run(45 * 60 + HOUR);
-  EXPECT_EQ(balancing_status_from(pack.out), BALANCING_STATUS_UNKNOWN);  // Still measuring
-  pack.run(2 * HOUR);
-  EXPECT_EQ(balancing_status_from(pack.out), BALANCING_STATUS_ACTIVE);
-  pack.run(1, 50);  // The verdict stays on the page, but is no longer about now
-  EXPECT_EQ(balancing_status_from(pack.out), BALANCING_STATUS_UNKNOWN);
+  EXPECT_EQ(pack.out.phase, BalancingRestPhase::Measuring);
+  pack.detector.update(pack.now_s * 1000u, 0, pack.cells, 0, pack.out);
+  EXPECT_EQ(pack.out.phase, BalancingRestPhase::NotAtRest);
+  EXPECT_EQ(pack.out.verdict, BalancingVerdict::Inconclusive);
+  EXPECT_EQ(pack.out.reason, BalancingInconclusive::RestTooShort);
 
+  uint16_t many[MAX_AMOUNT_CELLS + 1];
+  std::fill(many, many + MAX_AMOUNT_CELLS + 1, 4100);
+  BalancingDetector detector;
+  BalancingInference out;
+  for (uint32_t s = 0; s < 60; s++) {
+    detector.update(s * 1000u, 0, many, MAX_AMOUNT_CELLS + 1, out);
+  }
+  EXPECT_EQ(out.phase, BalancingRestPhase::NotAtRest);
+  EXPECT_EQ(out.verdict, BalancingVerdict::None);
+
+  // The largest valid count works
+  for (uint32_t s = 0; s < 60; s++) {
+    detector.update(s * 1000u, 0, many, MAX_AMOUNT_CELLS, out);
+  }
+  EXPECT_EQ(out.phase, BalancingRestPhase::Settling);
+}
+
+TEST(BalancingDetector, TwoDetectorsKeepSeparateState) {
+  Pack balancing;
+  balancing.bleed_mV_h = -2.0f;
   Pack idle;
-  idle.run(45 * 60 + 3 * HOUR);
-  EXPECT_EQ(balancing_status_from(idle.out), BALANCING_STATUS_READY);
+  for (uint32_t s = 0; s < 45 * 60 + 3 * HOUR; s++) {
+    run_from(balancing, 0, 1);
+    run_from(idle, 0, 1);
+  }
+  EXPECT_EQ(balancing.out.verdict, BalancingVerdict::Detected);
+  EXPECT_EQ(idle.out.verdict, BalancingVerdict::NotDetected);
 
-  Pack even;
-  even.high_extra_mV = 0;
-  even.run(45 * 60 + 3 * HOUR);  // Inconclusive
-  EXPECT_EQ(balancing_status_from(even.out), BALANCING_STATUS_UNKNOWN);
+  idle.run(1, 50);  // Only the second pack starts drawing current
+  EXPECT_EQ(idle.out.phase, BalancingRestPhase::NotAtRest);
+  EXPECT_EQ(balancing.out.phase, BalancingRestPhase::Measuring);
+  EXPECT_TRUE(balancing.out.verdict_current);
 }

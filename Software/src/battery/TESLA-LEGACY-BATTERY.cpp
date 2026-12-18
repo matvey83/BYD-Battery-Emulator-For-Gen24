@@ -108,7 +108,6 @@ void TeslaLegacyBattery::update_values() {
 
   balancing_detector.update(millis(), datalayer.battery.status.current_dA, datalayer.battery.status.cell_voltages_mV,
                             datalayer.battery.info.number_of_cells, datalayer.battery.status.balancing_inference);
-  datalayer.battery.status.balancing_status = balancing_status_from(datalayer.battery.status.balancing_inference);
 
   TeslaBattery::hold_energy(nominal_full_hold, nominal_full_x10_received,
                             TeslaBattery::energy_x10_plausible_10bit(nominal_full_x10_received));
