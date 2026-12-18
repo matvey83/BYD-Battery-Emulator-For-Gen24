@@ -76,19 +76,25 @@ void SofarInverter::
   // SOFAR_35F.data.u8[7] = 0x00;
 
   // ===== Frame 0x30F – Remote command / enable (event/keep-alive) =====
-  // Charge and discharge consent dependent on SoC with hysteresis at 99% soc
-  uint8_t soc_percent = spoofed_soc / 100;
-  uint8_t enable_flags = 0x00;
-  if (soc_percent <= 1) {
-    enable_flags = 0x02;  // Only charging allowed
-  } else if (soc_percent >= 100) {
-    enable_flags = 0x01;  // Only discharge allowed
-  } else {
-    enable_flags = 0x03;  // Both charge and discharge allowed
-  }
-  // 0x30F byte0: remote command (0=normal), byte1: enable flags (bit0 discharge, bit1 charge)
+  // We can explicitly control whether charging and discharging are allowed.
+
+  // The spoofed_soc sent to the inverter must never hit 100%, so when the
+  // battery is actually full, we need to stop charging via this flag instead.
+
+  // 0x30F byte0: remote command (0=normal), byte1: enable flags
   SOFAR_30F.data.u8[0] = 0x00;  // Normal mode (no forced modes)
-  SOFAR_30F.data.u8[1] = enable_flags;
+  SOFAR_30F.data.u8[1] = enable_flags_for(datalayer.battery.status.reported_soc);
+}
+
+uint8_t SofarInverter::enable_flags_for(uint16_t soc_pptt) {
+  // Sofar spec, 0x30F byte 1: bit0 = charge enable, bit1 = discharge enable
+  if (soc_pptt <= 100) {  // <= 1%
+    return 0x01;          // Only charging allowed
+  }
+  if (soc_pptt >= 10000) {  // >= 100%
+    return 0x02;            // Only discharge allowed
+  }
+  return 0x03;  // Both charge and discharge allowed
 }
 
 void SofarInverter::map_can_frame_to_variable(CAN_frame rx_frame) {

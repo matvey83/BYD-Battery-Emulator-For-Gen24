@@ -17,6 +17,8 @@ class SofarInverter : public CanInverterProtocol {
   bool heard_from_inverter() override {
     return inquiry_seen && (millis() - last_inquiry_millis) < (CAN_STILL_ALIVE * 2 * 1000UL);
   }
+  // 0x30F byte 1 for a battery SoC in pptt
+  static uint8_t enable_flags_for(uint16_t soc_pptt);
 
  private:
   // State
