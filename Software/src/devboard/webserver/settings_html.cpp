@@ -1087,11 +1087,16 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
   }
 
   if (var == "MANUAL_BAL_CLASS") {
-    if (battery && battery->supports_manual_balancing()) {
-      return "";
-    } else {
-      return "hidden";
-    }
+    // From the saved settings, not the running battery, so a battery or chassis change shows it before the reboot
+    auto saved_type = static_cast<BatteryType>(settings.getUInt("BATTTYPE", (int)BatteryType::None));
+    auto saved_chassis = settings.getUInt("GTWCHASSIS", user_selected_tesla_GTW_chassisType);
+    return battery_supports_manual_balancing(saved_type, saved_chassis) ? "" : "hidden";
+  }
+
+  if (var == "MANUAL_BAL_REBOOT") {
+    // The running battery only takes the request once a reboot applies the saved settings
+    bool running = battery_supports_manual_balancing(user_selected_battery_type, user_selected_tesla_GTW_chassisType);
+    return running ? "" : " (reboot to apply the battery settings first)";
   }
 
   if (var == "BATTPVMAX") {
@@ -2839,7 +2844,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
     <div style='background-color: #303E47; padding: 10px; margin-bottom: 10px;border-radius: 50px' class="%MANUAL_BAL_CLASS% needs-hw">
 
           <h4>Manual LFP balancing: <span id='TSL_BAL_ACT'><span class="%MANUAL_BALANCING_CLASS%">%MANUAL_BALANCING%</span>
-          </span> <button onclick='editTeslaBalAct()'>Edit</button></h4>
+          </span>%MANUAL_BAL_REBOOT% <button onclick='editTeslaBalAct()'>Edit</button></h4>
 
           <h4 class="%BALANCING_CLASS%"><span>Balancing max time: %BAL_MAX_TIME% Minutes</span> <button onclick='editBalTime()'>Edit</button></h4>
 
