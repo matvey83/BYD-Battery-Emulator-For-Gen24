@@ -109,6 +109,9 @@ void SofarInverter::map_can_frame_to_variable(CAN_frame rx_frame) {
       if (target_m != datalayer.battery_settings.sofar_user_specified_battery_id) {
         break;  // not my address → no reply
       }
+      // Only an inquiry to this pack counts as the inverter being there for it
+      inquiry_seen = true;
+      last_inquiry_millis = millis();
 
       // Helper to stamp identifiers into payload (m/k/n) – easy to replace with real fields later
       auto stamp_ids = [&](CAN_frame& f) {
