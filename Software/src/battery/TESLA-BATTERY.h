@@ -4,6 +4,7 @@
 #include "../datalayer/datalayer_extended.h"
 #include "CanBattery.h"
 #include "TESLA-HTML.h"
+#include "TESLA-MODULES.h"
 
 // Little-endian (Intel) signal from an 8 byte CAN payload: start bit and length as in a DBC "start|len@1+"
 inline uint32_t tesla_le_bits(const uint8_t* data, uint8_t start_bit, uint8_t length) {
@@ -170,6 +171,24 @@ class TeslaBattery : public CanBattery {
   // Used only when the pack reports no plausible capacity when new (0x392/0x292, legacy S/X packs report none).
   uint32_t fallback_total_capacity_Wh = 0;
 
+  // Call whenever number_of_cells or capacity-when-new changes. Display-only.
+  void update_module_grouping() {
+    const uint16_t bricks =
+        datalayer_battery->info.number_of_cells ? datalayer_battery->info.number_of_cells : provisional_bricks;
+    datalayer_battery->info.module_grouping =
+        tesla_module_grouping(TeslaPackFamily::Model3YClass, bricks,
+                              user_selected_tesla_GTW_chassisType <= 1,  // 0 Model S, 1 Model X
+                              grouping_energy_when_new_x10());
+  }
+
+  // Capacity when new for the 96-brick grouping: 0x392 mux 1 when plausible, else 0x292 when plausible.
+  uint16_t grouping_energy_when_new_x10() const {
+    if (tesla_energy_when_new_plausible_x10(bol_0x392_x10)) {
+      return bol_0x392_x10;
+    }
+    return tesla_energy_when_new_plausible_x10(bol_0x292_x10) ? bol_0x292_x10 : 0;
+  }
+
   // Per-instance extended data for the "More Battery Info" webserver page.
   // Points at datalayer_extended.tesla for the main battery, or datalayer_extended.tesla_2
   // for the second battery, so double-battery setups no longer share one struct.
@@ -204,6 +223,9 @@ class TeslaBattery : public CanBattery {
   uint16_t brick_volts = 0;      // per-brick voltage scratch variable (0x401)
   uint8_t mux_zero_counter = 0;  // counts mux==0 frames to detect full cell scan
   uint8_t mux_max = 0;           // highest mux index seen so far
+  uint8_t mux_max_counted = 0xFF;
+  uint8_t mux_first = 0xFF;         // first 0x401 page seen: not 0 when the pack was already mid-sequence
+  uint16_t provisional_bricks = 0;  // display only: brick count guessed at the first wrap, until number_of_cells is set
 
   // Per-instance state for transmit_can.
   int transmitPhase = -1;

@@ -1532,6 +1532,9 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
       if (mux >= 64) {
         break;  // never index past the cell array, will crash. mux is normally 0-31
       }
+      if (mux_first == 0xFF) {
+        mux_first = mux;
+      }
       if (rx_frame.data.u8[1] == 0x2A)  // full frame, 3 cell voltages
       {
         brick_volts = ((rx_frame.data.u8[3] << 8) | rx_frame.data.u8[2]) / 10;
@@ -1542,11 +1545,23 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
         datalayer_battery->status.cell_voltages_mV[2 + mux * 3] = brick_volts;
 
         mux_max = (mux > mux_max) ? mux : mux_max;
-        if (mux_zero_counter < 2 && mux == 0u) {
-          mux_zero_counter++;
-          if (mux_zero_counter == 2u) {
-            datalayer_battery->info.number_of_cells = 2 + 3 * mux_max + 1;
+        if (mux == 0u) {
+          if (mux_zero_counter < 2) {
             mux_zero_counter++;
+          }
+          // Every scan after the first may raise the count: a pack that reports its bricks late or a few
+          // modules at a time must not keep the count of its first, partial scan.
+          // A pack that was already mid-sequence at startup has reported every page up to mux_max by its first
+          // wrap. That count is not used for number_of_cells (and so not for chemistry_pending); it only lets the
+          // web page group the bars a scan earlier.
+          if (mux_zero_counter == 1u && mux_first != 0u && mux_max != 0u) {
+            provisional_bricks = 2 + 3 * mux_max + 1;
+            update_module_grouping();
+          }
+          if (mux_zero_counter >= 2u && mux_max != mux_max_counted) {
+            mux_max_counted = mux_max;
+            datalayer_battery->info.number_of_cells = 2 + 3 * mux_max + 1;
+            update_module_grouping();
           }
         }
       } else if (rx_frame.data.u8[1] == 0x02)  // final, partial frame: only 1 cell voltage present
@@ -1556,6 +1571,7 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
 
         // This is always the last frame in the sequence, so total cells = mux*3 + 1
         datalayer_battery->info.number_of_cells = mux * 3 + 1;
+        update_module_grouping();
       }
       break;
     case 0x2d2:  //BMSVAlimits:  (tesla-m3-pack-findings fw 2019.20.4.2 names 0x2D2 = BMS_driveLimits)
@@ -1600,6 +1616,7 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
           battery_beginning_of_life_source = SohReferenceLegacyFw;
         }
       }
+      update_module_grouping();  // 0x292 can supply the capacity when new used for grouping
       battery_soc_min = (((rx_frame.data.u8[1] & 0x03) << 8) | rx_frame.data.u8[0]);  //0|10@1+ (0.1,0) [0|102.3] "%"
       battery_soc_ui_raw =
           (((rx_frame.data.u8[2] & 0x0F) << 6) | ((rx_frame.data.u8[1] & 0xFC) >> 2));  //10|10@1+ (0.1,0) [0|102.3] "%"
@@ -1631,6 +1648,7 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
           battery_beginning_of_life = new_fw_bol_x10;
           battery_beginning_of_life_source = SohReferenceNewFw;
         }
+        update_module_grouping();
       }
       if (mux == 0) {
         battery_reservedConfig =
@@ -2571,6 +2589,7 @@ void TeslaBattery::printFaultCodesPcsCp() {
 }
 
 void TeslaBattery::setup(void) {  // Performs one time setup at startup
+  update_module_grouping();
 
   datalayer_battery->status.current_available = false;  // No current reading until the first valid 0x132 current
 
