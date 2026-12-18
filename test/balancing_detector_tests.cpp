@@ -126,3 +126,23 @@ TEST(BalancingDetector, CellCountChangeStartsOver) {
   EXPECT_EQ(pack.out.phase, BalancingRestPhase::Settling);
   EXPECT_EQ(pack.out.phase_s, 0u);
 }
+
+TEST(BalancingDetector, BalancingStatusFollowsTheCurrentRest) {
+  Pack pack;
+  pack.bleed_mV_h = -2.0f;
+  pack.run(45 * 60 + HOUR);
+  EXPECT_EQ(balancing_status_from(pack.out), BALANCING_STATUS_UNKNOWN);  // Still measuring
+  pack.run(2 * HOUR);
+  EXPECT_EQ(balancing_status_from(pack.out), BALANCING_STATUS_ACTIVE);
+  pack.run(1, 50);  // The verdict stays on the page, but is no longer about now
+  EXPECT_EQ(balancing_status_from(pack.out), BALANCING_STATUS_UNKNOWN);
+
+  Pack idle;
+  idle.run(45 * 60 + 3 * HOUR);
+  EXPECT_EQ(balancing_status_from(idle.out), BALANCING_STATUS_READY);
+
+  Pack even;
+  even.high_extra_mV = 0;
+  even.run(45 * 60 + 3 * HOUR);  // Inconclusive
+  EXPECT_EQ(balancing_status_from(even.out), BALANCING_STATUS_UNKNOWN);
+}

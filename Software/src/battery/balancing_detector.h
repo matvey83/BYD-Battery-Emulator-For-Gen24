@@ -18,6 +18,18 @@
    after charging does not look like balancing, then the baseline is taken. From 2 hours of
    measuring on, the verdict is worked out once a minute. Current coming back ends the rest; the
    verdict stays on show, marked as from the last rest. */
+// The pack's balancing status from the inference: active or ready only while the rest going on now
+// has a verdict, unknown otherwise (an inconclusive result, or one left over from an earlier rest).
+inline balancing_status_enum balancing_status_from(const BalancingInference& r) {
+  if (!r.verdict_current) {
+    return BALANCING_STATUS_UNKNOWN;
+  }
+  if (r.verdict == BalancingVerdict::Detected) {
+    return BALANCING_STATUS_ACTIVE;
+  }
+  return r.verdict == BalancingVerdict::NotDetected ? BALANCING_STATUS_READY : BALANCING_STATUS_UNKNOWN;
+}
+
 class BalancingDetector {
  public:
   static constexpr int32_t REST_CURRENT_dA = 20;
