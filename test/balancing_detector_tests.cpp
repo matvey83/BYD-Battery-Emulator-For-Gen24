@@ -29,7 +29,7 @@ struct Pack {
                          (high ? bleed_mV_h * hours : 0) + (int)((now_s * 7 + i * 13) % 3) - 1;
         cells[i] = (uint16_t)(mV + 0.5f);
       }
-      detector.update(now_s * 1000u, current_dA, cells, CELLS, false, out);
+      detector.update(now_s * 1000u, current_dA, cells, CELLS, out);
     }
   }
 };
@@ -104,25 +104,24 @@ TEST(BalancingDetector, CellsWithinNoiseAreInconclusive) {
   EXPECT_EQ(pack.out.reason, BalancingInconclusive::SmallSpread);
 }
 
-TEST(BalancingDetector, LfpOnThePlateauIsInconclusive) {
-  Pack pack;
-  pack.base_mV = 3300;
-  pack.drift_mV_h = 0;
-  for (uint32_t s = 0; s < 45 * 60 + 3 * HOUR; s++) {
-    for (uint8_t i = 0; i < CELLS; i++) {
-      pack.cells[i] = 3300 + (i % 10 == 3 ? 15 : i % 4);
-    }
-    pack.detector.update(s * 1000u, 0, pack.cells, CELLS, true, pack.out);
-  }
-  EXPECT_EQ(pack.out.verdict, BalancingVerdict::Inconclusive);
-  EXPECT_EQ(pack.out.reason, BalancingInconclusive::LfpPlateau);
+TEST(BalancingDetector, SameRuleOnTheLfpPlateau) {
+  Pack idle;  // LFP at 3.30 V, no bleed
+  idle.base_mV = 3300;
+  idle.run(45 * 60 + 3 * HOUR);
+  EXPECT_EQ(idle.out.verdict, BalancingVerdict::NotDetected);
+
+  Pack bleeding;
+  bleeding.base_mV = 3300;
+  bleeding.bleed_mV_h = -2.0f;
+  bleeding.run(45 * 60 + 3 * HOUR);
+  EXPECT_EQ(bleeding.out.verdict, BalancingVerdict::Detected);
 }
 
 TEST(BalancingDetector, CellCountChangeStartsOver) {
   Pack pack;
   pack.run(45 * 60 + HOUR);
   EXPECT_EQ(pack.out.phase, BalancingRestPhase::Measuring);
-  pack.detector.update(pack.now_s * 1000u, 0, pack.cells, CELLS - 1, false, pack.out);
+  pack.detector.update(pack.now_s * 1000u, 0, pack.cells, CELLS - 1, pack.out);
   EXPECT_EQ(pack.out.phase, BalancingRestPhase::Settling);
   EXPECT_EQ(pack.out.phase_s, 0u);
 }

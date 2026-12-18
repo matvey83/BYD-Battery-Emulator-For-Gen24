@@ -23,7 +23,6 @@ enum class BalancingInconclusive : uint8_t {
   None = 0,
   RestTooShort = 1,  // The rest ended before the minimum measuring time
   SmallSpread = 2,   // Cells were already within the noise of each other at the baseline
-  LfpPlateau = 3,    // LFP cells all on the flat part of the curve, where a bleed barely shows
 };
 struct BalancingInference {
   BalancingRestPhase phase = BalancingRestPhase::Unavailable;

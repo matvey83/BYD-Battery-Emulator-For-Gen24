@@ -149,7 +149,7 @@ h=s=>(s/3600).toFixed(1)+' h',
 R=i=>{B.hidden=!i;if(!i)return;const[ph,ps,v,r,c,w,s0,s1,dh,dm,...f]=i,
 L=v==1?['Balancing','#0ff']:v==2?['Not balancing','#999']:v==3?['Inconclusive','#f90']:0,
 n=v&&(h(w)+' rest: spread '+s0+' to '+s1+' mV, high cells '+(dh/(w||1)*360).toFixed(1)+' mV/h, median '+(dm/(w||1)*360).toFixed(1)+' mV/h'
-+(f[0]?', fastest cells '+f.filter(x=>x).join(', '):'')+(v==3?' ('+['','rest ended too soon','cells already within 5 mV','LFP on the flat part of its curve'][r]+')':'')),
++(f[0]?', fastest cells '+f.filter(x=>x).join(', '):'')+(v==3?' ('+['','rest ended too soon','cells already within 5 mV'][r]+')':'')),
 k=ph==2?'Settling, '+(ps/60|0)+' of 45 min at rest':ph==3?'Measuring '+h(ps)+' of 2.0 h':'Waiting for rest (current under 2 A)',
 [t,o]=c?L:ph>1?['Calculating','#555']:L||['Waiting','#555'];
 B.innerHTML='<b>From rest:</b><span class=lgd></span><span></span>';

@@ -41,10 +41,8 @@ class BalancingDetector {
   static constexpr int32_t HIGH_DROP_dmV = 30;         // High cells fall 3 mV more than the median
   static constexpr int32_t SPREAD_NOISE_mV = 2;
   static constexpr float MAX_CORRELATION = -0.3f;  // Start voltage against change, over all cells
-  static constexpr uint16_t LFP_KNEE_mV = 3400;    // LFP below this is on the flat part of the curve
 
-  void update(uint32_t now_ms, int32_t current_dA, const uint16_t* cells_mV, uint8_t cells, bool lfp,
-              BalancingInference& out) {
+  void update(uint32_t now_ms, int32_t current_dA, const uint16_t* cells_mV, uint8_t cells, BalancingInference& out) {
     if (cells == 0 || cells > MAX_AMOUNT_CELLS) {
       end_rest(out);
       cells_ = 0;
@@ -55,7 +53,6 @@ class BalancingDetector {
       cells_ = cells;
       std::fill(ema_q8_, ema_q8_ + MAX_AMOUNT_CELLS, 0);
     }
-    lfp_ = lfp;
 
     const bool quiet = abs(current_dA) < REST_CURRENT_dA;
     if (!quiet) {
@@ -122,7 +119,6 @@ class BalancingDetector {
     }
     std::nth_element(sorted, sorted + cells_ / 2, sorted + cells_);
     baseline_median_mV_ = sorted[cells_ / 2];
-    baseline_max_mV_ = *std::max_element(baseline_mV_, baseline_mV_ + cells_);
     spread_start_mV_ = spread_now_mV();
     max_spread_mV_ = spread_start_mV_;
     baseline_ms_ = now_ms;
@@ -182,9 +178,6 @@ class BalancingDetector {
       out.reason = BalancingInconclusive::SmallSpread;
     } else if (spread_falls && high_sum / high_count - median <= -HIGH_DROP_dmV && correlation <= MAX_CORRELATION) {
       out.verdict = BalancingVerdict::Detected;
-    } else if (lfp_ && baseline_max_mV_ < LFP_KNEE_mV) {
-      out.verdict = BalancingVerdict::Inconclusive;
-      out.reason = BalancingInconclusive::LfpPlateau;
     } else {
       out.verdict = BalancingVerdict::NotDetected;
     }
@@ -210,13 +203,11 @@ class BalancingDetector {
   uint32_t baseline_ms_ = 0;
   uint32_t last_evaluation_ms_ = 0;
   uint16_t baseline_median_mV_ = 0;
-  uint16_t baseline_max_mV_ = 0;
   uint16_t spread_start_mV_ = 0;
   uint16_t max_spread_mV_ = 0;
   uint8_t cells_ = 0;
   bool at_rest_ = false;
   bool measuring_ = false;
-  bool lfp_ = false;
 };
 
 #endif
