@@ -565,6 +565,23 @@ void TeslaBattery::
   } else if (!BMS_a145_SW_SOC_Change) {
     clear_event(EVENT_BATTERY_SOC_RECALIBRATION, battery_index);
   }
+  // Tesla BMS imbalance / bleed FET alerts: warnings only, they never open contactors.
+  // Each follows its alert bit(s) and clears when the BMS clears them.
+  if (BMS_a131_Bleed_FET_Failure) {
+    set_event(EVENT_TESLA_BLEED_FET_FAILURE, 0, battery_index);
+  } else {
+    clear_event(EVENT_TESLA_BLEED_FET_FAILURE, battery_index);
+  }
+  if (BMS_a067_CAC_Imbalance_Limiting || BMS_a068_CAC_Imbalance_Limp) {
+    set_event(EVENT_TESLA_CAC_IMBALANCE, 0, battery_index);
+  } else {
+    clear_event(EVENT_TESLA_CAC_IMBALANCE, battery_index);
+  }
+  if (BMS_a062_SW_BrickV_Imbalance || BMS_a064_SW_SOC_Imbalance) {
+    set_event(EVENT_TESLA_BRICK_IMBALANCE, 0, battery_index);
+  } else {
+    clear_event(EVENT_TESLA_BRICK_IMBALANCE, battery_index);
+  }
   // Events: Warning
   if (BMS_contactorState == 5) {  // BMS has detected welded contactor(s)
     set_event_latched(EVENT_CONTACTOR_WELDED, 0, battery_index);
@@ -985,6 +1002,9 @@ void TeslaBattery::
   datalayer_tesla->BMS_alertMatrixActive[97] = BMS_a178_SW_Uncontrolled_Regen_PwrB;
   datalayer_tesla->BMS_alertMatrixActive[98] = BMS_a179_SW_Hvp_12V_Fault;
   datalayer_tesla->BMS_alertMatrixActive[99] = BMS_a180_SW_ECU_reset_blocked;
+  // Appended after the original 100 slots. The Faults page maps these to DTC JSON codes 416/417.
+  datalayer_tesla->BMS_alertMatrixActive[100] = BMS_a067_CAC_Imbalance_Limiting;
+  datalayer_tesla->BMS_alertMatrixActive[101] = BMS_a068_CAC_Imbalance_Limp;
   datalayer_tesla->PCS_alertMatrixActive[0] = PCS_a001_chgHwInputOc;
   datalayer_tesla->PCS_alertMatrixActive[1] = PCS_a002_chgHwOutputOc;
   datalayer_tesla->PCS_alertMatrixActive[2] = PCS_a003_chgHwInputOv;
@@ -1959,6 +1979,8 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
         BMS_a062_SW_BrickV_Imbalance = ((rx_frame.data.u8[0] >> 5) & (0x01U));     //5|1@1+ (1,0) [0|0] ""  X
         BMS_a063_SW_ChargePort_Fault = ((rx_frame.data.u8[0] >> 6) & (0x01U));     //6|1@1+ (1,0) [0|0] ""  X
         BMS_a064_SW_SOC_Imbalance = ((rx_frame.data.u8[0] >> 7) & (0x01U));        //7|1@1+ (1,0) [0|0] ""  X
+        BMS_a067_CAC_Imbalance_Limiting = ((rx_frame.data.u8[1] >> 2) & (0x01U));  //10|1@1+ (1,0) [0|0] ""  X
+        BMS_a068_CAC_Imbalance_Limp = ((rx_frame.data.u8[1] >> 3) & (0x01U));      //11|1@1+ (1,0) [0|0] ""  X
         BMS_a069_SW_Low_Power = ((rx_frame.data.u8[1] >> 4) & (0x01U));            //12|1@1+ (1,0) [0|0] ""  X
         BMS_a071_SW_SM_TransCon_Not_Met = ((rx_frame.data.u8[1] >> 6) & (0x01U));  //14|1@1+ (1,0) [0|0] ""  X
         BMS_a075_SW_Chg_Disable_Failure = ((rx_frame.data.u8[2] >> 2) & (0x01U));  //18|1@1+ (1,0) [0|0] ""  X
@@ -2991,6 +3013,8 @@ void TeslaBattery::printFaultCodesIfActive() {
   printDebugIfActive(BMS_a062_SW_BrickV_Imbalance, "BMS_a062");
   printDebugIfActive(BMS_a063_SW_ChargePort_Fault, "BMS_a063");
   printDebugIfActive(BMS_a064_SW_SOC_Imbalance, "BMS_a064");
+  printDebugIfActive(BMS_a067_CAC_Imbalance_Limiting, "BMS_a067");
+  printDebugIfActive(BMS_a068_CAC_Imbalance_Limp, "BMS_a068");
   printDebugIfActive(BMS_a069_SW_Low_Power, "BMS_a069");
   printDebugIfActive(BMS_a071_SW_SM_TransCon_Not_Met, "BMS_a071");
   printDebugIfActive(BMS_a075_SW_Chg_Disable_Failure, "BMS_a075");

@@ -968,6 +968,8 @@ class TeslaBattery : public CanBattery {
   bool BMS_a062_SW_BrickV_Imbalance = false;
   bool BMS_a063_SW_ChargePort_Fault = false;
   bool BMS_a064_SW_SOC_Imbalance = false;
+  bool BMS_a067_CAC_Imbalance_Limiting = false;
+  bool BMS_a068_CAC_Imbalance_Limp = false;
   bool BMS_a127_SW_shunt_SNA = false;
   bool BMS_a128_SW_shunt_MIA = false;
   bool BMS_a069_SW_Low_Power = false;
