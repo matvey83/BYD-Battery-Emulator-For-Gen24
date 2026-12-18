@@ -90,8 +90,8 @@ const char page_head[] = INDEX_HTML_SUBPAGE_STYLE
 .row{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px;margin:10px 0}
 #val,.lgd{font-weight:700}
 .lgd{padding:2px 8px;border:1px solid transparent;border-radius:4px}
-#graph.grouped{align-items:stretch;height:auto;overflow-x:auto;padding:0 0 6px}
-#graph.grouped .gap{flex:0 0 10px;border:none}
+#graph.grouped{align-items:stretch;height:auto;overflow-x:auto;padding:0 4px 6px}
+#graph.grouped .gap{flex:0 0 6px;border:none}
 .mod{display:flex;flex-direction:column;min-width:0;container-type:inline-size}
 .modbars{display:flex;align-items:flex-end;height:200px;width:100%}
 #graph.grouped .bar{flex:1 1 0;min-width:2px;box-sizing:border-box}
@@ -142,9 +142,12 @@ const char panel[] =
 // When the pack reports its module grouping (m) and the modules add up to exactly the cells drawn,
 // each module is a .mod column: the bars, a bracket, an M# label, and the module's max-min
 // imbalance in mV (yellow above 10 mV, red above 30 mV, otherwise the normal label colour). A
-// fixed 10px gap sits between groups. Without a grouping the graph is drawn as before, one flex
-// row of bars, so #graph.grouped is applied only on this path. B holds the bars by cell number.
-// The pointer uses cellAtGrouped for the fixed gaps, which returns -1 over a gap or outside the graph.
+// fixed 6px gap (GAP) sits between groups, and 4px of padding (PAD) before the first bar and after
+// the last keeps them off the graph's border; both must match #graph.grouped in page_head. Without
+// a grouping the graph is drawn as before, one flex row of bars, so #graph.grouped is applied only
+// on this path. B holds the bars by cell number.
+// The pointer uses cellAtGrouped for the fixed gaps and padding, which returns -1 over a gap, over
+// the padding or outside the graph.
 //
 // H(cell, selected) holds both colour schemes, so the bars take their initial colour from it too. A
 // selected bar turns white whatever its colour: the lighter cyan a balancing bar used to get was
@@ -152,11 +155,12 @@ const char panel[] =
 const char page_script[] = R"html(<script>
 const g=i=>document.getElementById(i),G=g('graph'),V=g('val'),C=g('cells'),T=g('volt'),Y=g('lgd'),P=G.parentNode;
 let d=[],b=[],B=[],p=-1,t,M;
+const GAP=6,PAD=4;
 const modulesRow=m=>m?'<br>Modules: '+m.length:'',
 moduleGroups=(n,m)=>{if(!m||m.length<2||m.reduce((a,x)=>a+x)!=n)return null;const g=[];let i=0;for(let k=0;k<m.length;k++){g.push({i0:i,i1:i+m[k],size:m[k],label:'M'+(k+1)});i+=m[k]}return g},
 moduleImbalance=(d,g)=>Math.max(...d.slice(g.i0,g.i1))-Math.min(...d.slice(g.i0,g.i1)),
 imbalanceClass=v=>v>30?'red':v>10?'yellow':'',
-cellAtGrouped=(n,m,width,x)=>{if(!(x>=0&&x<width))return -1;const g=moduleGroups(n,m),inner=width-10*(g.length-1);if(inner<=0)return -1;const unit=inner/n;let acc=0,cell=0;for(let i=0;i<g.length;i++){if(i){if(x<acc+10)return -1;acc+=10}const w=unit*g[i].size;if(x<acc+w)return cell+Math.min(g[i].size-1,Math.max(0,(x-acc)/unit|0));acc+=w;cell+=g[i].size}return -1};
+cellAtGrouped=(n,m,width,x)=>{x-=PAD;width-=2*PAD;if(!(x>=0&&x<width))return -1;const g=moduleGroups(n,m),inner=width-GAP*(g.length-1);if(inner<=0)return -1;const unit=inner/n;let acc=0,cell=0;for(let i=0;i<g.length;i++){if(i){if(x<acc+GAP)return -1;acc+=GAP}const w=unit*g[i].size;if(x<acc+w)return cell+Math.min(g[i].size-1,Math.max(0,(x-acc)/unit|0));acc+=w;cell+=g[i].size}return -1};
 const H=(j,o,z=b[j])=>{B[j].style.background=o?'#fff':z?'#0ff':'blue';C.children[j].style.background=o?z?'#066':'blue':''},
 S=i=>{if(p in d)H(p,0);H(p=i,1);V.textContent='Cell '+(i+1)+': '+d[i]+' mV'+(b[i]?' (balancing)':'')},
 draw=j=>{
