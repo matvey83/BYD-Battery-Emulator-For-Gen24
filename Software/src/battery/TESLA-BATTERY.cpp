@@ -501,6 +501,11 @@ void TeslaBattery::
 
   datalayer_battery->status.current_dA = battery_amps;  //13.0A
 
+  balancing_detector.update(millis(), datalayer_battery->status.current_dA, datalayer_battery->status.cell_voltages_mV,
+                            datalayer_battery->info.number_of_cells,
+                            datalayer_battery->info.chemistry == battery_chemistry_enum::LFP,
+                            datalayer_battery->status.balancing_inference);
+
   datalayer_battery->status.remaining_capacity_Wh =
       soc_hold.expired ? 0
                        : remaining_Wh(datalayer_battery->status.real_soc, nominal_full_x10,
