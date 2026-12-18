@@ -549,7 +549,7 @@ String TeslaHtmlRenderer::get_status_html() {
       int count;
     };
     const AlertGroup groups[] = {
-        {"BMS 0x320", 100, tesla.BMS_alertMatrixActive, 100},
+        {"BMS 0x320", 100, tesla.BMS_alertMatrixActive, 102},
         {"PCS 0x3A4", 200, tesla.PCS_alertMatrixActive, 94},
         {"CP 0x31E", 300, tesla.CP_alertMatrixActive, 96},
     };
@@ -576,7 +576,15 @@ String TeslaHtmlRenderer::get_status_html() {
           if (!teslaAlertGet(g.active, i)) {
             continue;
           }
-          String code = String(g.base + i);  // integer match key; JSON maps it to code + description
+          int match_key = g.base + i;  // integer match key; JSON maps it to code + description
+          // BMS slots 100/101 hold BMS_a067/BMS_a068, whose DTC JSON codes are 416/417
+          // (200/201 would collide with the PCS range).
+          if (g.base == 100 && i == 100) {
+            match_key = 416;
+          } else if (g.base == 100 && i == 101) {
+            match_key = 417;
+          }
+          String code = String(match_key);
           content += "<tr><td style='text-align:left;padding:2px 20px 2px 0'>";
           content += g.label;
           // Description cell: the shared loader replaces the placeholder integer with l_dsc + s_dsc

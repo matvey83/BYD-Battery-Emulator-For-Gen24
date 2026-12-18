@@ -79,8 +79,13 @@ class TeslaBattery : public CanBattery {
   void reset_BMS() { user_requests_bms_reset = true; }
 
   // Slots in BMS_alertMatrixActive that the SOC and reset logic reads.
-  static constexpr uint8_t kBmsAlertSocChange = 74;        // 0x320 mux 2, byte 3, bit 4
-  static constexpr uint8_t kBmsAlertEcuResetBlocked = 99;  // 0x320 mux 2, byte 7, bit 7
+  static constexpr uint8_t kBmsAlertBrickVImbalance = 32;        // 0x320 mux 1, byte 0, bit 5
+  static constexpr uint8_t kBmsAlertSocImbalance = 34;           // 0x320 mux 1, byte 0, bit 7
+  static constexpr uint8_t kBmsAlertBleedFetFailure = 63;        // 0x320 mux 2, byte 1, bit 6
+  static constexpr uint8_t kBmsAlertSocChange = 74;              // 0x320 mux 2, byte 3, bit 4
+  static constexpr uint8_t kBmsAlertEcuResetBlocked = 99;        // 0x320 mux 2, byte 7, bit 7
+  static constexpr uint8_t kBmsAlertCacImbalanceLimiting = 100;  // 0x320 mux 1, byte 1, bit 2
+  static constexpr uint8_t kBmsAlertCacImbalanceLimp = 101;      // 0x320 mux 1, byte 1, bit 3
 
   bool supports_reset_SOC() { return true; }
   void reset_SOC() { user_requests_soc_reset = true; }
@@ -1007,6 +1012,17 @@ class TeslaBattery : public CanBattery {
   bool bmsSocChangeAlert() const { return teslaAlertGet(datalayer_tesla->BMS_alertMatrixActive, kBmsAlertSocChange); }
   bool bmsEcuResetBlocked() const {
     return teslaAlertGet(datalayer_tesla->BMS_alertMatrixActive, kBmsAlertEcuResetBlocked);
+  }
+  bool bmsBleedFetFailure() const {
+    return teslaAlertGet(datalayer_tesla->BMS_alertMatrixActive, kBmsAlertBleedFetFailure);
+  }
+  bool bmsCacImbalanceAlert() const {
+    return teslaAlertGet(datalayer_tesla->BMS_alertMatrixActive, kBmsAlertCacImbalanceLimiting) ||
+           teslaAlertGet(datalayer_tesla->BMS_alertMatrixActive, kBmsAlertCacImbalanceLimp);
+  }
+  bool bmsBrickImbalanceAlert() const {
+    return teslaAlertGet(datalayer_tesla->BMS_alertMatrixActive, kBmsAlertBrickVImbalance) ||
+           teslaAlertGet(datalayer_tesla->BMS_alertMatrixActive, kBmsAlertSocImbalance);
   }
 };
 

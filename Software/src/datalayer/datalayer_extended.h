@@ -389,8 +389,8 @@ inline void teslaAlertSet(uint8_t* packed, int index, bool active) {
 // (nominal_full_held_x10, battery_beginning_of_life, cac_*_x10 ...).
 struct DATALAYER_INFO_TESLA {
   // Alert-matrix (DTC) fault flags for the Faults web page, one bit per alert.
-  // 100, 94 and 96 bits. Mapped from tesla-m3-pack-findings (fw 2019.20.4.2).
-  uint8_t BMS_alertMatrixActive[(100 + 7) / 8];
+  // 102 (0..99 + 100=BMS_a067, 101=BMS_a068), 94 and 96 bits. Mapped from tesla-m3-pack-findings (fw 2019.20.4.2).
+  uint8_t BMS_alertMatrixActive[(102 + 7) / 8];
   uint8_t PCS_alertMatrixActive[(94 + 7) / 8];
   uint8_t CP_alertMatrixActive[(96 + 7) / 8];
 

@@ -143,10 +143,12 @@ static constexpr TeslaAlertBit kBmsAlertBits[] = {
     {2, 7, 5},  // BMS_a178_SW_Uncontrolled_Regen_PwrB
     {2, 7, 6},  // BMS_a179_SW_Hvp_12V_Fault
     {2, 7, 7},  // BMS_a180_SW_ECU_reset_blocked
+    {1, 1, 2},  // BMS_a067_CAC_Imbalance_Limiting
+    {1, 1, 3},  // BMS_a068_CAC_Imbalance_Limp
 };
 
-static_assert(sizeof(kBmsAlertBits) / sizeof(TeslaAlertBit) == 100, "BMS alert count");
-static_assert(alertBitsFitInFrame(kBmsAlertBits, 100), "BMS alert bit out of range");
+static_assert(sizeof(kBmsAlertBits) / sizeof(TeslaAlertBit) == 102, "BMS alert count");
+static_assert(alertBitsFitInFrame(kBmsAlertBits, 102), "BMS alert bit out of range");
 static_assert(kBmsAlertBits[TeslaBattery::kBmsAlertSocChange].mux == 2, "SOC change mux");
 static_assert(kBmsAlertBits[TeslaBattery::kBmsAlertSocChange].byte_index == 3, "SOC change byte");
 static_assert(kBmsAlertBits[TeslaBattery::kBmsAlertSocChange].bit == 4, "SOC change bit");
@@ -734,6 +736,23 @@ void TeslaBattery::
                       battery_index);  // Latcched as BMS_a145 can be active for a while
   } else if (!bmsSocChangeAlert()) {
     clear_event(EVENT_BATTERY_SOC_RECALIBRATION, battery_index);
+  }
+  // Tesla BMS imbalance / bleed FET alerts: warnings only, they never open contactors.
+  // Each follows its alert bit(s) and clears when the BMS clears them.
+  if (bmsBleedFetFailure()) {
+    set_event(EVENT_TESLA_BLEED_FET_FAILURE, 0, battery_index);
+  } else {
+    clear_event(EVENT_TESLA_BLEED_FET_FAILURE, battery_index);
+  }
+  if (bmsCacImbalanceAlert()) {
+    set_event(EVENT_TESLA_CAC_IMBALANCE, 0, battery_index);
+  } else {
+    clear_event(EVENT_TESLA_CAC_IMBALANCE, battery_index);
+  }
+  if (bmsBrickImbalanceAlert()) {
+    set_event(EVENT_TESLA_BRICK_IMBALANCE, 0, battery_index);
+  } else {
+    clear_event(EVENT_TESLA_BRICK_IMBALANCE, battery_index);
   }
   // Events: Warning
   if (BMS_contactorState == 5) {  // BMS has detected welded contactor(s)
@@ -2560,7 +2579,7 @@ void TeslaBattery::printFaultCodesIfActive() {
   */
   // 0x320 BMS alerts, same text as the old calls. Index order, like PCS and CP below.
   // BMS_a138 has no line: that call did not exist.
-  static const char* const bmsAlertMessage[100] = {
+  static const char* const bmsAlertMessage[102] = {
       "BMS_a001", "BMS_a017", "BMS_a018", "BMS_a019", "BMS_a021",       "BMS_a022", "BMS_a023", "BMS_a024", "BMS_a025",
       "BMS_a026", "BMS_a034", "BMS_a035", "BMS_a036", "BMS_a037",       "BMS_a039", "BMS_a041", "BMS_a042", "BMS_a043",
       "BMS_a044", "BMS_a045", "BMS_a046", "BMS_a047", "BMS_a048",       "BMS_a050", "BMS_a051", "BMS_a052", "BMS_a053",
@@ -2573,9 +2592,9 @@ void TeslaBattery::printFaultCodesIfActive() {
       "BMS_a139", "BMS_a141", "BMS_a143", "BMS_a144", "INFO: BMS_a145", "BMS_a146", "BMS_a149", "BMS_a151", "BMS_a155",
       "BMS_a156", "BMS_a157", "BMS_a158", "BMS_a159", "BMS_a161",       "BMS_a162", "BMS_a163", "BMS_a164", "BMS_a165",
       "BMS_a166", "BMS_a167", "BMS_a168", "BMS_a169", "BMS_a170",       "BMS_a171", "BMS_a173", "BMS_a174", "BMS_a176",
-      "BMS_a178", "BMS_a179", "BMS_a180",
+      "BMS_a178", "BMS_a179", "BMS_a180", "BMS_a067", "BMS_a068",
   };
-  for (int i = 0; i < 100; i++) {
+  for (int i = 0; i < 102; i++) {
     if (bmsAlertMessage[i] != nullptr) {
       printDebugIfActive(teslaAlertGet(datalayer_tesla->BMS_alertMatrixActive, i), bmsAlertMessage[i]);
     }
