@@ -6,6 +6,8 @@
 #include "../../datalayer/datalayer.h"
 #include "../../devboard/utils/events.h"
 
+#include <soc/gpio_num.h>
+
 // Settings that can be changed at run-time
 extern bool contactor_control_enabled;
 extern bool contactor_control_inverted_logic;
@@ -93,6 +95,11 @@ void handle_contactors_battery3();
 
 // True when init_contactors() drives BMS_POWER (i.e. the pin is actively controlled).
 bool bms_power_is_active();
+
+// The CAN add-on is taking `pin`. If the periodic or remote BMS reset holds it as the BMS power (the
+// T-CAN485's default BMS power pin 18 is the add-on's chip select), the add-on gets it and the reset is
+// turned off with a warning, as without the add-on whatever is on it is never heard.
+void yield_bms_power_pin_to_can(gpio_num_t pin);
 
 // Latch/unlatch reset-hold pins (see Esp32Hal::reset_hold_pins()).
 // hold: only pins currently driven by the firmware are latched.

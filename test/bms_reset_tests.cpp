@@ -2,6 +2,7 @@
 
 #include "../Software/src/communication/contactorcontrol/comm_contactorcontrol.h"
 #include "../Software/src/datalayer/datalayer.h"
+#include "../Software/src/devboard/hal/hal.h"
 #include "../Software/src/devboard/safety/safety.h"
 #include "../Software/src/devboard/utils/events.h"
 
@@ -446,4 +447,62 @@ TEST(BmsResetTests, ShortBmsResetLeavesCanAliveAlone) {
   EXPECT_EQ(datalayer.battery.status.CAN_battery_still_alive, 3);
 
   teardown_periodic_reset_test();
+}
+
+// A reset that gives up because current still flows undoes its own pause, as a finished reset does.
+TEST(BmsResetTests, BmsResetThatGivesUpUnpauses) {
+  set_millis64(1000);
+  remote_bms_reset = true;
+  contactor_control_enabled = false;  // The BMS powers the contactors, so the reset waits for no current
+  datalayer.system.status.bms_reset_status = BMS_RESET_IDLE;
+  datalayer.battery.status.current_dA = -50;
+  start_bms_reset();
+  handle_BMSpower();
+  ASSERT_EQ(datalayer.system.status.bms_reset_status, BMS_RESET_WAITING_FOR_PAUSE);
+  ASSERT_TRUE(emulator_pause_request_ON);
+
+  set_millis64(1000 + 10001);  // Still under load after 10 s
+  handle_BMSpower();
+
+  EXPECT_EQ(datalayer.system.status.bms_reset_status, BMS_RESET_IDLE);
+  EXPECT_FALSE(emulator_pause_request_ON);
+  remote_bms_reset = false;
+  datalayer.battery.status.current_dA = 0;
+}
+
+// On a T-CAN485 the default BMS power pin (18) is the CAN add-on's chip select. With the remote BMS reset
+// on, the add-on gets the pin and the reset is turned off with a warning, instead of the add-on failing
+// with a GPIO conflict that leaves the system in FAULT and the contactors open (upstream #3194).
+TEST(BmsResetTests, CanAddonTakesTheBmsPowerPinFromTheReset) {
+  init_hal();
+  init_events();  // Event levels are only assigned here
+  user_selected_gpioopt2 = GPIOOPT2::DEFAULT_OPT_BMS_POWER_18;
+  remote_bms_reset = true;
+  ASSERT_TRUE(init_contactors(false));
+
+  yield_bms_power_pin_to_can(esp32hal->MCP2517_CS());
+
+  EXPECT_TRUE(esp32hal->alloc_pins("CANFD", esp32hal->MCP2517_CS(), esp32hal->MCP2517_INT()));
+  EXPECT_FALSE(remote_bms_reset);
+  EXPECT_EQ(get_event_pointer(EVENT_GPIO_CONFLICT)->occurences, 0);
+  EXPECT_EQ(get_event_pointer(EVENT_BMS_POWER_PIN_CONFLICT)->level, EVENT_LEVEL_WARNING);
+  EXPECT_EQ(get_event_pointer(EVENT_BMS_POWER_PIN_CONFLICT)->occurences, 1);
+  reset_all_events();
+}
+
+// With BMS power on pin 25 nothing clashes, and the reset stays on.
+TEST(BmsResetTests, CanAddonLeavesABmsPowerPinItDoesNotUse) {
+  init_hal();
+  reset_all_events();
+  user_selected_gpioopt2 = GPIOOPT2::BMS_POWER_25;
+  remote_bms_reset = true;
+  ASSERT_TRUE(init_contactors(false));
+
+  yield_bms_power_pin_to_can(esp32hal->MCP2517_CS());
+
+  EXPECT_TRUE(esp32hal->alloc_pins("CANFD", esp32hal->MCP2517_CS(), esp32hal->MCP2517_INT()));
+  EXPECT_TRUE(remote_bms_reset);
+  EXPECT_EQ(get_event_pointer(EVENT_BMS_POWER_PIN_CONFLICT)->occurences, 0);
+  user_selected_gpioopt2 = GPIOOPT2::DEFAULT_OPT_BMS_POWER_18;
+  remote_bms_reset = false;
 }
