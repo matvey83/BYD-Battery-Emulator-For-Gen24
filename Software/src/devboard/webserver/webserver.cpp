@@ -363,6 +363,8 @@ void def_route_with_auth(const char* uri, AsyncWebServer& serv, WebRequestMethod
   });
 }
 
+static Battery* tesla_221_test_pack();
+
 void init_webserver() {
   const bool lan_only = !webserver_auth_is_ready();
   if (lan_only) {
@@ -1049,6 +1051,19 @@ void init_webserver() {
 
   // Route for pause/resume Battery emulator
   update_string("/pause", [](String value) { setBatteryPause(value == "true" || value == "1", false); });
+
+  // Route for the Tesla Model 3/Y 0x221 mode test (value 0 Drive, 1 Accessory, 2 Conditioning)
+  update_string(
+      "/tesla221Mode",
+      [](String value) {
+        Battery* const packs[] = {battery, battery2, battery3};
+        for (Battery* b : packs) {
+          if (b && b->supports_221_mode_test()) {
+            b->set_221_test_mode((uint8_t)value.toInt());
+          }
+        }
+      },
+      [](String value) { return tesla_221_test_pack() != nullptr && (value == "0" || value == "1" || value == "2"); });
 
   // Route for equipment stop/resume
   update_string("/equipmentStop", [](String value) {
@@ -1907,6 +1922,53 @@ static uint32_t boot_id() {
   return id;
 }
 
+// Tesla Model 3/Y 0x221 mode test: the packs (main, second, third) whose 0x221 mode can be switched.
+static Battery* tesla_221_test_pack() {
+  Battery* const packs[] = {battery, battery2, battery3};
+  for (Battery* b : packs) {
+    if (b && b->supports_221_mode_test()) {
+      return b;
+    }
+  }
+  return nullptr;
+}
+
+static const char* tesla_name(const char* const* names, size_t count, uint8_t value) {
+  return value < count ? names[value] : "UNKNOWN";
+}
+
+// UI wording for the 0x221 mode test card: "UP_FOR_DC_CHARGE" -> "Up for DC charge". Display only;
+// the enum name tables used elsewhere are not changed.
+static String tesla_ui_label(const char* name) {
+  String out;
+  bool word_start = true;
+  for (; *name; name++) {
+    if (*name == '_') {
+      out += ' ';
+      word_start = true;
+      continue;
+    }
+    char c = *name;
+    if (!word_start || out.length() > 0) {
+      c = (char)tolower((unsigned char)c);
+    }
+    out += c;
+    word_start = false;
+  }
+  // Acronyms stay upper case
+  out.replace(" dc ", " DC ");
+  if (out.startsWith("Bms ")) {
+    out = "BMS " + out.substring(4);
+  }
+  if (out == "Sna") {
+    out = "SNA";
+  }
+  if (out == "Feim") {
+    out = "FEIM";
+  }
+  return out;
+}
+
 static bool render_live(CheckedHtml& content) {
   if (content.reserve(LIVE_RESERVE_BYTES)) {
     /* What the fixed part of the page needs from this render: which button of each pair to show,
@@ -1917,6 +1979,29 @@ static bool render_live(CheckedHtml& content) {
              datalayer.system.info.equipment_stop_active ? 1 : 0,
              network_connected() ? WiFi.localIP().toString().c_str() : "");
     content += state;
+
+    // 0x221 mode test (Tesla Model 3/Y only): selection, commanded mode and BMS states for the buttons
+    // and status line next to the contactor buttons. Left out for every other battery.
+    if (Battery* t221 = tesla_221_test_pack()) {
+      static const char* hv_states[] = {"DOWN",          "COMING_UP",        "GOING_DOWN", "UP_FOR_DRIVE",
+                                        "UP_FOR_CHARGE", "UP_FOR_DC_CHARGE", "UP"};
+      static const char* bms_states[] = {"STANDBY", "DRIVE", "SUPPORT", "CHARGE", "FEIM",    "CLEAR_FAULT",
+                                         "FAULT",   "WELD",  "TEST",    "SNA",    "BMS_DIAG"};
+      static const char* contactor_states[] = {"SNA", "OPEN", "OPENING", "CLOSING", "CLOSED", "WELDED", "BLOCKED"};
+      // Same gate as the Tesla driver's shutdown sequence, so the card can say "Shutdown: Accessory"
+      // while the sequence sends ACCESSORY.
+      const bool t221_shutdown = datalayer.system.info.equipment_stop_active ||
+                                 datalayer.system.status.system_status == FAULT ||
+                                 !datalayer.system.status.inverter_allows_contactor_closing;
+      char t221_state[240];
+      snprintf(t221_state, sizeof(t221_state),
+               "<i id='T221' hidden data-s='%u' data-c='%u' data-d='%d' data-h='%s' data-m='%s' data-k='%s'></i>",
+               t221->get_221_test_mode(), t221->get_221_commanded_mode(), t221_shutdown ? 1 : 0,
+               tesla_ui_label(tesla_name(hv_states, 7, t221->get_tesla_bms_hv_state())).c_str(),
+               tesla_ui_label(tesla_name(bms_states, 11, t221->get_tesla_bms_state())).c_str(),
+               tesla_ui_label(tesla_name(contactor_states, 7, t221->get_tesla_bms_contactor_state())).c_str());
+      content += t221_state;
+    }
 
     // Start content block
     content += "<div style='background-color: #303E47; padding: 10px; margin-bottom: 10px; border-radius: 50px'>";
@@ -2424,6 +2509,15 @@ fetch('https://api.github.com/repos/dalathegreat/Battery-Emulator/releases/lates
    page does without COMMON_JAVASCRIPT: its reboot() would navigate away after a fixed delay. */
 static const char main_page_end[] =
     R"html(<br/><button id='E0' hidden style="background:red;color:white;cursor:pointer;" onclick="if(confirm('This action will attempt to open contactors on the battery. Are you sure?')) { estop(true); }">Open Contactors</button><button id='E1' hidden style="background:green;color:white;cursor:pointer;" onclick="if(confirm('This action will attempt to close contactors and enable power transfer. Are you sure?')) { estop(false); }">Close Contactors</button><br/>
+<div id='T221box' hidden style="background-color:#333;padding:10px;margin-bottom:10px;border-radius:50px;text-align:center"><h4>Tesla Mode</h4>
+<h4 style="color:#aaa;font-weight:normal;font-size:.85em;margin-bottom:.2em">Commanding (0x221)</h4>
+<div style="display:flex;flex-wrap:nowrap;justify-content:center;gap:6px"><button id='T221B0' style="padding:8px 10px;margin:0;font-size:14px;white-space:nowrap" onclick="send('/tesla221Mode?value=0')">Drive</button><button id='T221B1' style="padding:8px 10px;margin:0;font-size:14px;white-space:nowrap" onclick="send('/tesla221Mode?value=1')">Accessory</button><button id='T221B2' style="padding:8px 10px;margin:0;font-size:14px;white-space:nowrap" onclick="send('/tesla221Mode?value=2')">Conditioning</button></div>
+<h4 style="color:#aaa;font-weight:normal;font-size:.8em;margin-top:.3em">Accessory &amp; Conditioning both report Support</h4>
+<h4 id='T221st' hidden style="color:#bbb;font-weight:normal;font-size:.9em"></h4>
+<h4 style="color:#aaa;font-weight:normal;font-size:.85em;margin-bottom:0">Pack reports</h4>
+<h4 style="margin-top:.2em">HV state: <span id='T221hv'></span></h4>
+<h4>BMS state: <span id='T221bms'></span></h4>
+<h4>Contactors: <span id='T221ct'></span></h4></div>
 <script>
 function Events(){location='/events'}
 function g(i){return document.getElementById(i)}
@@ -2440,6 +2534,12 @@ g('nc').innerHTML=Q?'<i class=sp></i>Trying again now&hellip;':Z?'Trying again o
 function mode(m){D=m;g('nk').hidden=m!=1;g('nb').hidden=m!=2;document.body.className=m||!N.hidden?'off':'';L.style.opacity=m==1?.7:'';if(m)upd()}
 function state(){var s=g('S'),u=g('utc');if(u){O=u.getAttribute('data-t')*1000-new Date;clk()}if(!s)return'';var p=s.getAttribute('data-p')=='1',e=s.getAttribute('data-e')=='1';
 I=s.getAttribute('data-i')||I;g('P0').hidden=p;g('P1').hidden=!p;g('E0').hidden=e;g('E1').hidden=!e;return s.getAttribute('data-b')}
+function t221(){var t=g('T221'),x=g('T221box');if(!x)return;x.hidden=!t;if(!t)return;
+var m=+t.getAttribute('data-s'),c=+t.getAttribute('data-c'),d=t.getAttribute('data-d')=='1',n=['Drive','Accessory','Conditioning'],st=g('T221st'),msg='';
+for(var i=0;i<3;i++){var b=g('T221B'+i),a=i==m;b.style.backgroundColor=a?'#F5CC00':'';b.style.color=a?'#111':'';b.style.fontWeight=a?'bold':''}
+if(c!=m){msg=c==3?'Shutdown: Going down':c==4?'Shutdown: Off':d&&c==1?'Shutdown: Accessory':m<3?'Applying '+n[m]+'\u2026':''}
+st.textContent=msg;st.hidden=!msg;
+g('T221hv').textContent=t.getAttribute('data-h');g('T221bms').textContent=t.getAttribute('data-m');g('T221ct').textContent=t.getAttribute('data-k')}
 function later(ms){clearTimeout(T);Z=+new Date+ms;T=setTimeout(tick,ms)}
 function tick(){clearTimeout(T);Z=0;if(document.hidden||X)return;if(Q){Q=2;return}
 if(!window.fetch)return location.reload();
@@ -2447,7 +2547,7 @@ Q=1;M=+new Date;if(D)upd();var a=window.AbortController?new AbortController():0,
 function end(ms){clearTimeout(w);var q=Q;Q=0;if(!X)later(q>1?0:ms>0?ms:15000);if(D)upd()}
 fetch('/live',{cache:'no-store',signal:a?a.signal:undefined})
 .then(function(r){return r.text().then(function(h){X=r.status==403;if(!r.ok)throw h;return h})})
-.then(function(h){L.innerHTML=h;var b=state();if(B&&b&&b!=B)location.reload();
+.then(function(h){L.innerHTML=h;t221();var b=state();if(B&&b&&b!=B)location.reload();
 B=b||B;U=+new Date;F=0;K=0;N.hidden=true;if(D==2){clearTimeout(G);g('ng').hidden=false;G=setTimeout(function(){g('ng').hidden=true},3000)}mode(0);return R?3000:15000},
 function(m){var k=K,s=typeof m=='string';K=0;if(++F>1||X||k){if(X||R||s){mode(0);L.style.opacity=.5;N.hidden=false;document.body.className='off';
 N.textContent=X?m:(R?'Waiting for the emulator to restart.':m)+' Retrying...'}else{N.hidden=true;mode(2)}}
@@ -2457,7 +2557,7 @@ function back(e){if(document.hidden||X||e.type=='pageshow'&&!e.persisted)return;
 L.onclick=N.onclick=function(e){var t=e.target;if(t.closest&&t.closest('a,button,[onclick],.hb')||String(getSelection())||new Date-M<1000)return;
 F=F||1;X=0;L.style.opacity=.7;tick()};
 document.addEventListener('visibilitychange',back);addEventListener('pageshow',back);addEventListener('focus',back);
-B=state();later(B?15000:5000);setInterval(clk,1000);
+t221();B=state();later(B?15000:5000);setInterval(clk,1000);
 </script>)html" MAIN_PAGE_UPDATE_CHECK INDEX_HTML_FOOTER;
 
 // Shown in place of the live part when there is not enough memory to render it. The page retries

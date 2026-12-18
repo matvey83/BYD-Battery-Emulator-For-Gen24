@@ -1,8 +1,10 @@
 #ifndef TESLA_BATTERY_H
 #define TESLA_BATTERY_H
+#include <atomic>
 #include "../datalayer/datalayer.h"
 #include "../datalayer/datalayer_extended.h"
 #include "CanBattery.h"
+
 #include "TESLA-HTML.h"
 #include "TESLA-MODULES.h"
 
@@ -93,6 +95,15 @@ class TeslaBattery : public CanBattery {
   bool supports_charged_energy() { return true; }
 
   bool supports_manual_balancing() { return true; }
+
+  // 0x221 mode test (Model 3/Y only; Model S/X use the same driver but are excluded)
+  bool supports_221_mode_test() override { return user_selected_battery_type == BatteryType::TeslaModel3Y; }
+  bool set_221_test_mode(uint8_t mode) override;
+  uint8_t get_221_test_mode() override;
+  uint8_t get_221_commanded_mode() override;
+  uint8_t get_tesla_bms_hv_state() override { return BMS_hvState; }
+  uint8_t get_tesla_bms_state() override { return BMS_state; }
+  uint8_t get_tesla_bms_contactor_state() override { return BMS_contactorState; }
 
   BatteryHtmlRenderer& get_status_renderer() { return renderer; }
 
@@ -259,6 +270,9 @@ class TeslaBattery : public CanBattery {
   static const uint8_t CAR_DRIVE = 1;
   static const uint8_t ACCESSORY = 2;
   static const uint8_t GOING_DOWN = 3;
+  static const uint8_t CONDITIONING = 4;
+  // 0x221 mode test selection (Drive, Accessory or Conditioning). Written by the web task, read by update_values().
+  std::atomic<uint8_t> test_221_mode{CAR_DRIVE};
   uint8_t powerDownSeconds = 9;  // Car power down (i.e. contactor open) tracking timer, 3 seconds per sendingState
   //0x2E1 VCFRONT_status, 6 mux tracker
   uint8_t muxNumber_TESLA_2E1 = 0;
@@ -353,6 +367,22 @@ class TeslaBattery : public CanBattery {
                                         .DLC = 8,
                                         .ID = 0x221,
                                         .data = {0x41, 0x05, 0x55, 0x55, 0x01, 0x00, 0x04, 0x18}};
+
+  //0x221 VCFRONT_LVPowerState "Conditioning" (0x221 mode test): DRIVE LV-rail bytes with
+  //VCFRONT_vehiclePowerState VEHICLE_POWER_STATE_CONDITIONING (1, bits 5-6): "cycle_time" 50ms each mux/LVPowerStateIndex, VCFRONT_LVPowerStateChecksum/VCFRONT_LVPowerStateCounter generated via generateMuxFrameCounterChecksum
+  CAN_frame TESLA_221_CONDITIONING_Mux0 = {.FD = false,
+                                           .ext_ID = false,
+                                           .DLC = 8,
+                                           .ID = 0x221,
+                                           .data = {0x20, 0x55, 0x55, 0x15, 0x54, 0x51, 0xF1, 0x00}};
+
+  //0x221 VCFRONT_LVPowerState "Conditioning" (0x221 mode test)
+  //VCFRONT_vehiclePowerState VEHICLE_POWER_STATE_CONDITIONING (1, bits 5-6) (Mux1, Counter 0): "cycle_time" 50ms each mux/LVPowerStateIndex, VCFRONT_LVPowerStateChecksum/VCFRONT_LVPowerStateCounter generated via generateMuxFrameCounterChecksum
+  CAN_frame TESLA_221_CONDITIONING_Mux1 = {.FD = false,
+                                           .ext_ID = false,
+                                           .DLC = 8,
+                                           .ID = 0x221,
+                                           .data = {0x21, 0x05, 0x55, 0x05, 0x00, 0x00, 0x00, 0x00}};
 
   //0x221 VCFRONT_LVPowerState "Going Down"
   //VCFRONT_vehiclePowerState VEHICLE_POWER_STATE_OFF, key parts GOING_DOWN (Mux0, Counter 15): "cycle_time" 50ms each mux/LVPowerStateIndex, VCFRONT_LVPowerStateChecksum/VCFRONT_LVPowerStateCounter generated via generateMuxFrameCounterChecksum
