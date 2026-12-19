@@ -81,11 +81,11 @@ void GrowattLvInverter::
   GROWATT_314.data.u8[7] = 0;
 
   //Request charge/discharge
+  //Bit7 charge enabled, Bit 6 discharge enabled (bit5 req force charge, bit 4 req force charge 2). Not with a 0 A limit
+  GROWATT_319.data.u8[0] = 0x00;
   if (datalayer.system.status.system_status == ACTIVE) {
-    GROWATT_319.data.u8[0] =
-        0xC0;  //Bit7 charge enabled, Bit 6 discharge enabled (bit5 req force charge, bit 4 req force charge 2)
-  } else {
-    GROWATT_319.data.u8[0] = 0x00;
+    GROWATT_319.data.u8[0] = (datalayer.aggregate.max_charge_current_dA > 0 ? 0x80 : 0) |
+                             (datalayer.aggregate.max_discharge_current_dA > 0 ? 0x40 : 0);
   }
   //TODO: if battery falls below SOC 5% during long idle time, we should set bit 5
 
