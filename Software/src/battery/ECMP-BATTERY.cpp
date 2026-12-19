@@ -32,7 +32,10 @@ This integration is still ongoing. The same integration can be used on multiple 
 void EcmpBattery::update_values() {
 
   if (!MysteryVan) {  //Normal eCMP platform
-    datalayer_battery->status.real_soc = battery_soc * 10;
+    // 0x3FE is "abnormal": keep the last valid SOC
+    if (battery_soc <= 1000) {
+      datalayer_battery->status.real_soc = battery_soc * 10;
+    }
 
     //datalayer_battery->status.soh_pptt; //TODO: Find SOH%
 
@@ -51,9 +54,12 @@ void EcmpBattery::update_values() {
     datalayer_battery->status.remaining_capacity_Wh = static_cast<uint32_t>(
         (static_cast<double>(datalayer_battery->status.real_soc) / 10000) * datalayer_battery->info.total_capacity_Wh);
 
-    datalayer_battery->status.max_charge_power_W = battery_AllowedMaxChargeCurrent * battery_voltage;
+    // 0x3FF (1023 A) marks an invalid current limit: allow nothing
+    datalayer_battery->status.max_charge_power_W =
+        (battery_AllowedMaxChargeCurrent == 0x3FF) ? 0 : battery_AllowedMaxChargeCurrent * battery_voltage;
 
-    datalayer_battery->status.max_discharge_power_W = battery_AllowedMaxDischargeCurrent * battery_voltage;
+    datalayer_battery->status.max_discharge_power_W =
+        (battery_AllowedMaxDischargeCurrent == 0x3FF) ? 0 : battery_AllowedMaxDischargeCurrent * battery_voltage;
 
     datalayer_battery->status.temperature_min_dC = battery_lowestTemperature * 10;
 
