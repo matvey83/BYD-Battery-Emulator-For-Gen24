@@ -22,7 +22,7 @@ if opi PSRAM is enabled.
   38:SCK                42:SDI
  x37:SDO                41:nCS
  x36:ESTOP              40
-  16                     4:BAT3_CTRS
+  16:HEARTBEAT           4:BAT3_CTRS
   15                     5:BAT2_CTRS
   45                    48:POS_CTR
   47:                   21:PRECHARGE
@@ -85,6 +85,10 @@ class LilyGo2CANHal : public Esp32Hal {
   virtual std::vector<gpio_num_t> reset_hold_pins() { return {GPIO_NUM_2, GPIO_NUM_3}; }
   virtual gpio_num_t SECOND_BATTERY_CONTACTORS_PIN() { return GPIO_NUM_5; }
   virtual gpio_num_t TRIPLE_BATTERY_CONTACTORS_PIN() { return GPIO_NUM_4; }
+
+  // Safety relay heartbeat: GPIO16 is a plain GPIO, not a strapping pin and not latched across reset.
+  // It is shared with CHADEMO_PIN_2, so heartbeat and CHAdeMO cannot be used together.
+  virtual gpio_num_t SAFETY_HEARTBEAT_PIN() { return GPIO_NUM_16; }
 
   // Automatic precharging
   virtual gpio_num_t HIA4V1_PIN() { return GPIO_NUM_18; }
