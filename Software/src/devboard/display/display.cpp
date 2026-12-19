@@ -304,10 +304,6 @@ inline void print3(char* buf, int value) {
   printn(buf, value, 3);
 }
 
-inline void print4(char* buf, int value) {
-  printn(buf, value, 4);
-}
-
 static void print3d1(char* buf, int value) {
   print3(buf, value / 10);
 
@@ -337,7 +333,8 @@ static void cpy(char* dst, const char* src) {
   }
 }
 
-static void print_battery_status(int row, DATALAYER_BATTERY_STATUS_TYPE& status, int num, int page) {
+// The top two rows, the same on every page: tall SOC, amps and watts, then one rotating line
+static void print_battery_status(int row, DATALAYER_BATTERY_STATUS_TYPE& status, int num, StatusPage page) {
   char buf[22];
   memset(buf, ' ', sizeof(buf));
 
@@ -346,22 +343,24 @@ static void print_battery_status(int row, DATALAYER_BATTERY_STATUS_TYPE& status,
   buf[4] = '\0';
   write_tall_text(0, row, buf, false);
 
+  // Top row: signed amps and watts, with the pack number when there are several
+  char field[STATUS_FIELD_COLS + 1];
+  format_power_row(field, pack_current_dA(status), pack_power_W(status), num_batteries > 1);
   if (num_batteries > 1) {
-    buf[6] = 'B';
-    buf[7] = 'a';
-    buf[8] = 't';
-    buf[9] = '0' + num;
+    // The pack number is drawn as a small digit cut out of a white box
+    uint8_t label[PACK_LABEL_PX];
+    pack_label_columns(label, (uint8_t)num);
+    set_ram_pointer(6 * 6, row);
+    i2c_data(label, sizeof(label));
+    write_text((6 + STATUS_PACK_LABEL_COLS) * 6, row++, field + STATUS_PACK_LABEL_COLS, false);
+  } else {
+    write_text(6 * 6, row++, field, false);
   }
-  printn(buf + 14, pack_power_W(status), 6);
-  buf[20] = 'W';
-  buf[21] = '\0';
-  write_text(6 * 6, row++, buf + 6, false);
 
   memset(buf, ' ', sizeof(buf));
+  buf[21] = '\0';
 
-  if (page == 0) {
-    // First page, voltage + remaining capacity
-
+  if (page == StatusPage::VoltageEnergy) {
     print3d1(buf + 6, status.voltage_dV);
     buf[11] = 'V';
 
@@ -369,37 +368,19 @@ static void print_battery_status(int row, DATALAYER_BATTERY_STATUS_TYPE& status,
     buf[18] = 'k';
     buf[19] = 'W';
     buf[20] = 'h';
-    buf[21] = '\0';
-  } else if (page == 1) {
-    // Second page, cell delta + current
-
-    print4(buf + 6, status.cell_max_voltage_mV - status.cell_min_voltage_mV);
-    buf[10] = 'm';
-    buf[11] = 'V';
-    buf[12] = ' ';
-    print3d1(buf + 15, pack_current_dA(status));
-    buf[20] = 'A';
-    buf[21] = '\0';
-  } else if (page == 2) {
-    // Third page, cell voltage range
-
-    print4(buf + 6, status.cell_min_voltage_mV);
-    buf[10] = 'm';
-    buf[11] = 'V';
-    buf[13] = '/';
-    print4(buf + 15, status.cell_max_voltage_mV);
-    buf[19] = 'm';
-    buf[20] = 'V';
-    buf[21] = '\0';
-  } else if (page == 3) {
-    // Foutrh page, temperature range
-
+  } else if (page == StatusPage::CellRange) {
+    format_cell_range(field, status.cell_min_voltage_mV, status.cell_max_voltage_mV);
+    memcpy(buf + 6, field, STATUS_FIELD_COLS);
+  } else if (page == StatusPage::Temperature) {
     print3d1(buf + 6, status.temperature_min_dC);
     buf[11] = 'c';
     buf[13] = '/';
     print3d1(buf + 15, status.temperature_max_dC);
     buf[20] = 'c';
-    buf[21] = '\0';
+  } else {
+    // System-wide, so shown once per round rather than for each pack
+    format_limits(field, datalayer.aggregate.max_charge_current_dA, datalayer.aggregate.max_discharge_current_dA);
+    memcpy(buf + 6, field, STATUS_FIELD_COLS);
   }
 
   write_text(6 * 6, row, buf + 6, false);
@@ -462,23 +443,39 @@ static void print_events(int row, int count) {
   }
 }
 
-static bool oled_bus_live(uint8_t alive) {
+static DATALAYER_BATTERY_TYPE& oled_pack(uint8_t index) {
+  return index == 0 ? datalayer.battery : (index == 1 ? datalayer.battery2 : datalayer.battery3);
+}
+
+struct BusLive {
+  bool inited = false;
+  bool seen = false;
+  uint8_t last = 0;
+};
+
+static bool oled_bus_live(BusLive& bus, uint8_t alive) {
   // The counter is CAN_STILL_ALIVE - 1 before any frame, then set to CAN_STILL_ALIVE on each one
   // and counted down once a second. A rise, or a full count, is a frame. Until then the datalayer
   // still holds boot defaults, which must not be drawn as a pack.
-  static bool inited = false;
-  static uint8_t last = 0;
-  static bool seen = false;
-  if (!inited) {
-    last = alive;
-    inited = true;
+  if (!bus.inited) {
+    bus.last = alive;
+    bus.inited = true;
     return false;
   }
-  if (alive > last || alive >= CAN_STILL_ALIVE) {
-    seen = true;
+  if (alive > bus.last || alive >= CAN_STILL_ALIVE) {
+    bus.seen = true;
   }
-  last = alive;
-  return seen && alive > 0;
+  bus.last = alive;
+  return bus.seen && alive > 0;
+}
+
+// Each pack's bus is watched on every frame, whichever pack is on screen, so a rise is not missed
+static bool pack_live[3] = {};
+static void update_pack_live() {
+  static BusLive bus[3];
+  for (uint8_t i = 0; i < 3; i++) {
+    pack_live[i] = i < num_batteries && oled_bus_live(bus[i], oled_pack(i).status.CAN_battery_still_alive);
+  }
 }
 
 static bool oled_tesla_pack() {
@@ -487,83 +484,52 @@ static bool oled_tesla_pack() {
          user_selected_battery_type == BatteryType::TeslaLegacy;
 }
 
-static HealthInputs collect_health(bool live) {
+static HealthInputs collect_health(uint8_t index) {
   HealthInputs in{};
-  const auto& status = datalayer.battery.status;
-  const auto& info = datalayer.battery.info;
-  const DATALAYER_INFO_TESLA& tesla = datalayer_extended.tesla;
+  const bool live = pack_live[index];
+  const auto& info = oled_pack(index).info;
 
   if (oled_tesla_pack()) {
-    // real_soc is the held UI SOC (0.01 %). It matches the raw 0.1 % field only while that hold
-    // is a reading: after the pack's own 30 minute hold expires, real_soc is 0 and the raw field
-    // is not, which is "no SOC" rather than a measured 0 %.
-    if (live && tesla.battery_soc_ui <= 1000 && status.real_soc == tesla.battery_soc_ui * 10) {
-      in.soc = true;
-      in.soc_pptt = status.real_soc;
+    // Packs 1 and 2 have their own Tesla extended data. Without it nothing here is known: on a
+    // Tesla, info.total_capacity_Wh is the capacity when new, or a nameplate, not the pack's own.
+    const DATALAYER_INFO_TESLA* tesla =
+        index == 0 ? &datalayer_extended.tesla : (index == 1 ? &datalayer_extended.tesla_2 : nullptr);
+    if (tesla == nullptr || !live) {
+      return in;
     }
     // nominal_full_held_x10 is the current full-pack energy (0.1 kWh), 0 when it is not known.
-    // info.total_capacity_Wh on a Tesla is the capacity when new, or a nameplate, not this number.
-    if (live && TeslaBattery::energy_x10_plausible(tesla.nominal_full_held_x10)) {
+    if (TeslaBattery::energy_x10_plausible(tesla->nominal_full_held_x10)) {
       in.capacity = true;
-      in.capacity_x10 = tesla.nominal_full_held_x10;
+      in.capacity_x10 = tesla->nominal_full_held_x10;
     }
     // Legacy S/X uses the hardware-id nameplate as the SOH denominator. That is not the pack's
     // own capacity when new, so the SOH row stays unavailable there. 3/Y and new S/X publish both
     // operands from the pack, and soh_estimate_known means the estimate was actually calculated.
-    const bool pack_soh = user_selected_battery_type != BatteryType::TeslaLegacy && tesla.soh_estimate_known &&
-                          TeslaBattery::energy_x10_plausible(tesla.battery_beginning_of_life);
-    if (live && in.capacity && pack_soh) {
+    const bool pack_soh = user_selected_battery_type != BatteryType::TeslaLegacy && tesla->soh_estimate_known &&
+                          TeslaBattery::energy_x10_plausible(tesla->battery_beginning_of_life);
+    if (in.capacity && pack_soh) {
       in.soh = true;
-      in.soh_current_x10 = tesla.nominal_full_held_x10;
-      in.soh_new_x10 = tesla.battery_beginning_of_life;
+      in.soh_current_x10 = tesla->nominal_full_held_x10;
+      in.soh_new_x10 = tesla->battery_beginning_of_life;
     }
-    if (live && tesla.cac_valid && tesla_cac_plausible(tesla.cac_min_x10, tesla.cac_avg_x10, tesla.cac_max_x10)) {
+    if (tesla->cac_valid && tesla_cac_plausible(tesla->cac_min_x10, tesla->cac_avg_x10, tesla->cac_max_x10)) {
       in.cac = true;
-      in.cac_min_x10 = tesla.cac_min_x10;
-      in.cac_max_x10 = tesla.cac_max_x10;
-      in.cac_avg_x10 = tesla.cac_avg_x10;
+      in.cac_min_x10 = tesla->cac_min_x10;
+      in.cac_max_x10 = tesla->cac_max_x10;
+      in.cac_avg_x10 = tesla->cac_avg_x10;
     }
-    if (live && tesla.battery_soc_max > 0 && tesla.battery_soc_max <= 1000 &&
-        tesla.battery_soc_min <= tesla.battery_soc_max) {
+    if (tesla->battery_soc_max > 0 && tesla->battery_soc_max <= 1000 &&
+        tesla->battery_soc_min <= tesla->battery_soc_max) {
       in.socimb = true;
-      in.soc_min_x10 = (uint16_t)tesla.battery_soc_min;
-      in.soc_max_x10 = (uint16_t)tesla.battery_soc_max;
+      in.soc_min_x10 = (uint16_t)tesla->battery_soc_min;
+      in.soc_max_x10 = (uint16_t)tesla->battery_soc_max;
     }
-  } else if (live && status.voltage_dV > 0) {
-    in.soc = true;
-    in.soc_pptt = status.real_soc;
-    if (info.total_capacity_Wh > 0) {
-      const uint32_t x10 = (info.total_capacity_Wh + 50u) / 100u;
-      if (x10 > 0 && x10 <= 65535u) {
-        in.capacity = true;
-        in.capacity_x10 = (uint16_t)x10;
-      }
+  } else if (live && oled_pack(index).status.voltage_dV > 0 && info.total_capacity_Wh > 0) {
+    const uint32_t x10 = (info.total_capacity_Wh + 50u) / 100u;
+    if (x10 > 0 && x10 <= 65535u) {
+      in.capacity = true;
+      in.capacity_x10 = (uint16_t)x10;
     }
-  }
-
-  uint8_t cells = info.number_of_cells;
-  if (cells > MAX_AMOUNT_CELLS) {
-    cells = MAX_AMOUNT_CELLS;
-  }
-  uint16_t min_mV = 0;
-  uint16_t max_mV = 0;
-  unsigned valid_cells = 0;
-  for (uint8_t i = 0; i < cells; i++) {
-    const uint16_t mV = status.cell_voltages_mV[i];
-    if (mV == 0) {
-      continue;
-    }
-    if (valid_cells == 0 || mV < min_mV) {
-      min_mV = mV;
-    }
-    if (valid_cells == 0 || mV > max_mV) {
-      max_mV = mV;
-    }
-    valid_cells++;
-  }
-  if (live && valid_cells >= 2 && max_mV >= min_mV) {
-    in.imbalance = true;
-    in.imbalance_mV = (uint16_t)(max_mV - min_mV);
   }
   return in;
 }
@@ -581,14 +547,16 @@ static void framebuffer_text(uint8_t* frame, int x, const char* str) {
   }
 }
 
-// Sends the screen one 128-byte page at a time, so no 1 KB frame is kept. Page 0 is the text row,
-// and column[x] lights the bottom column[x] pixel rows of x (bars never reach page 0).
+// Sends pages 2 to 7, under the top two rows, one 128-byte page at a time, so no 1 KB frame is
+// kept. column[x] lights the bottom column[x] pixel rows of x. Without columns, text says why.
 static void write_cell_bars(const char* text, const uint8_t* column) {
-  for (int page = 0; page < 8; page++) {
+  for (int page = 2; page < 8; page++) {
     uint8_t buf[128] = {0};
-    if (page == 0) {
-      framebuffer_text(buf, 0, text);
-    } else if (column != nullptr) {
+    if (column == nullptr) {
+      if (page == 4) {
+        framebuffer_text(buf, 0, text);
+      }
+    } else {
       for (int x = 0; x < 128; x++) {
         const int skip = 64 - column[x] - page * 8;  // unlit rows at the top of this page
         buf[x] = skip <= 0 ? 0xFF : skip >= 8 ? 0 : (uint8_t)(0xFF << skip);
@@ -599,34 +567,31 @@ static void write_cell_bars(const char* text, const uint8_t* column) {
   }
 }
 
-static void print_cell_bars() {
-  static CellHold hold{};
-  const bool live = oled_bus_live(datalayer.battery.status.CAN_battery_still_alive);
-  uint16_t count = datalayer.battery.info.number_of_cells;
+static void print_cell_bars(uint8_t index) {
+  static CellHold hold[3];
+  const auto& pack = oled_pack(index);
+  uint16_t count = pack.info.number_of_cells;
   if (count > MAX_AMOUNT_CELLS) {
     count = MAX_AMOUNT_CELLS;
   }
-  const bool draw = cell_hold_step(hold, live, datalayer.battery.status.cell_voltages_mV, count, millis());
+  const bool draw = cell_hold_step(hold[index], pack_live[index], pack.status.cell_voltages_mV, count, millis());
 
   uint8_t column[128];
-  const CellScale scale = cell_voltage_scale(hold.mv, hold.count);
-  char header[22];
-  if (!draw || !layout_cell_bars(hold.mv, hold.count, column) ||
-      !format_cell_header(header, scale.min_mV, scale.max_mV)) {
+  if (!draw || !layout_cell_bars(hold[index].mv, hold[index].count, column)) {
     write_cell_bars("no cell data", nullptr);
     return;
   }
-  write_cell_bars(header, column);
+  write_cell_bars(nullptr, column);
 }
 
-static void print_battery_health() {
-  static HealthHold hold{};
-  const bool live = oled_bus_live(datalayer.battery.status.CAN_battery_still_alive);
-  const HealthInputs shown = health_hold_step(hold, collect_health(live), millis());
+static void print_battery_health(uint8_t index) {
+  static HealthHold hold[3];
+  const HealthInputs shown = health_hold_step(hold[index], collect_health(index), millis());
   HealthRows rows;
   format_health(shown, rows);
-  for (int row = 0; row < 8; row++) {
-    write_text(0, row, rows.line[row], false);
+  write_text(0, 2, "---------------------", false);
+  for (int row = 0; row < HEALTH_ROWS; row++) {
+    write_text(0, 3 + row, rows.line[row], false);
   }
 }
 
@@ -645,28 +610,7 @@ static void print_network_status(int row) {
   write_text(0, row, buf, false);
 }
 
-static void print_status_pages() {
-  // We cycle through several pages of battery data
-  const int NUM_PAGES = 4;
-  const int PAGE_TIME = 3;
-  static int phase = 0;
-
-  // Calculate total phases: NUM_PAGES per battery, PAGE_TIME seconds each
-  int total_phases = NUM_PAGES * num_batteries * PAGE_TIME * 2;  // *2 for 500ms updates
-
-  int current_phase = phase / (PAGE_TIME * 2);
-  int battery_index = current_phase % num_batteries;
-  int page = (current_phase / num_batteries) % NUM_PAGES;
-
-  // Print the battery status for current battery
-  if (battery_index == 0) {
-    print_battery_status(0, datalayer.battery.status, 1, page);
-  } else if (battery_index == 1) {
-    print_battery_status(0, datalayer.battery2.status, 2, page);
-  } else {
-    print_battery_status(0, datalayer.battery3.status, 3, page);
-  }
-
+static void print_events_page() {
   write_text(0, 2, "---------------------", false);
 
   // Print the events below
@@ -676,11 +620,6 @@ static void print_status_pages() {
 
   // Then IP/RSSI at the bottom
   print_network_status(7);
-
-  phase++;
-  if (phase >= total_phases) {
-    phase = 0;
-  }
 }
 
 void update_display() {
@@ -688,45 +627,57 @@ void update_display() {
     return;
   }
 
-  // Status stays on its existing 500 ms cadence. Health and cell bars refresh at 1 Hz.
-  // Cycle picks one of those three with a millis difference, so a page change does not wait
+  // Every page has the same top two rows, and under them the page picked in Settings, or with
+  // Cycle the three pages in turn, each for one full round of the top rows. The whole screen
+  // shows the pack on the top row. A millis difference picks the page, so a change does not wait
   // out the previous page's period and does not block the task.
   auto currentMillis = millis();
   const DisplayMode selected = user_selected_display_mode;
-  static uint32_t cycle_origin_ms = 0;
-  static bool cycle_running = false;
-  if (selected == DisplayMode::Cycle) {
-    if (!cycle_running) {
-      cycle_origin_ms = currentMillis;
-      cycle_running = true;
-    }
-  } else {
-    cycle_running = false;
-  }
-  const DisplayMode mode =
-      selected == DisplayMode::Cycle ? display_cycle_page((uint32_t)(currentMillis - cycle_origin_ms)) : selected;
 
-  static DisplayMode painted = DisplayMode::Status;
+  // A new setting starts from the first line of the first pack, so each line gets its full 3 s,
+  // and a new line is drawn when its time comes rather than on the next tick.
+  static DisplayMode selected_painted = DisplayMode::Status;
   static bool have_painted = false;
-  const bool page_changed = have_painted && painted != mode;
-  const uint32_t period_ms = mode == DisplayMode::Status ? 500 : 1000;
-  if (!page_changed && (uint32_t)(currentMillis - lastUpdateMillis) < period_ms) {
+  static uint32_t origin_ms = 0;
+  if (!have_painted || selected != selected_painted) {
+    origin_ms = currentMillis;
+  }
+  const uint32_t elapsed_ms = (uint32_t)(currentMillis - origin_ms);
+  const uint32_t round_ms = status_dwell_ms((uint32_t)num_batteries);
+  const DisplayMode lower = selected == DisplayMode::Cycle ? display_cycle_page(elapsed_ms, round_ms) : selected;
+  const uint32_t slot_index = elapsed_ms / STATUS_PAGE_MS;
+
+  static DisplayMode lower_painted = DisplayMode::Status;
+  static uint32_t slot_painted = 0;
+  const bool page_changed = have_painted && lower != lower_painted;
+  const bool slot_changed = have_painted && slot_index != slot_painted;
+
+  // Events scroll on the 500 ms cadence. Health and cell bars refresh at 1 Hz.
+  const uint32_t period_ms = lower == DisplayMode::Status ? 500 : 1000;
+  if (have_painted && !page_changed && !slot_changed && selected == selected_painted &&
+      (uint32_t)(currentMillis - lastUpdateMillis) < period_ms) {
     return;
   }
 
-  // A mode change has to wipe the previous page. Status itself is not cleared between frames.
+  // A page change has to wipe the previous page. Otherwise each frame overwrites every row.
   if (page_changed) {
     clear();
   }
-  painted = mode;
+  selected_painted = selected;
+  lower_painted = lower;
+  slot_painted = slot_index;
   have_painted = true;
 
-  if (mode == DisplayMode::Health) {
-    print_battery_health();
-  } else if (mode == DisplayMode::CellBars) {
-    print_cell_bars();
+  update_pack_live();
+  const StatusSlot slot = status_page_slot(elapsed_ms, (uint32_t)num_batteries);
+  print_battery_status(0, oled_pack(slot.battery).status, slot.battery + 1, top_line_page(slot.page, lower));
+
+  if (lower == DisplayMode::Health) {
+    print_battery_health(slot.battery);
+  } else if (lower == DisplayMode::CellBars) {
+    print_cell_bars(slot.battery);
   } else {
-    print_status_pages();
+    print_events_page();
   }
   lastUpdateMillis = currentMillis;
 }
