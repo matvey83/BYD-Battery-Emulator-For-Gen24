@@ -247,3 +247,14 @@ TEST(PylonBatteryTests, FaultStateBlocksContactorClose) {
   delete battery;
   datalayer.system.status.system_status = ACTIVE;
 }
+
+// A charge limit encoded below the 30000 offset is negative after the subtraction. Not abs()'d like
+// the discharge limit, it wrapped the uint32 power limit to about 4.29e9 W: no limit at all.
+TEST(PylonBatteryTests, ChargeLimitBelowTheOffsetIsNotUnlimited) {
+  auto battery = new PylonBattery();
+  decode_limits(battery, 3600, -100, 100);
+
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 3600u);
+
+  delete battery;
+}
