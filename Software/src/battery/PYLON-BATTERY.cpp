@@ -134,9 +134,10 @@ void PylonBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
     case 0x4221:
       charge_cutoff_voltage = ((rx_frame.data.u8[1] << 8) | rx_frame.data.u8[0]);
       discharge_cutoff_voltage = ((rx_frame.data.u8[3] << 8) | rx_frame.data.u8[2]);
-      max_charge_current_dA = ((rx_frame.data.u8[5] << 8) | rx_frame.data.u8[4]) - 30000;
+      max_charge_current_dA = abs((((rx_frame.data.u8[5] << 8) | rx_frame.data.u8[4]) - 30000));
       // Some BMS (e.g. GCE) encode the discharge limit with a positive offset like the
-      // charge limit, instead of the standard negative offset. abs() handles both.
+      // charge limit, instead of the standard negative offset. abs() handles both, for either limit:
+      // a negative charge limit used to wrap the power limit to about 4.29e9 W.
       max_discharge_current_dA = abs((((rx_frame.data.u8[7] << 8) | rx_frame.data.u8[6]) - 30000));
       break;
     case 0x4230:
