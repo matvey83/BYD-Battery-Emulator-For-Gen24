@@ -1989,3 +1989,157 @@ TEST_F(TeslaModuleGroupingDriverTest, Tesla3YGroupingFromLegacyCapacityWhenNew) 
     EXPECT_EQ(CurrentGrouping(), GroupingSizes());
   }
 }
+
+// ---- Tesla BMS imbalance / bleed FET warnings ----
+
+// 0x320 mux 1. a062 BrickV imbalance is byte 0 bit 5, a064 SOC imbalance is
+// byte 0 bit 7, a067 CAC imbalance limiting is byte 1 bit 2, a068 CAC
+// imbalance limp is byte 1 bit 3.
+CAN_frame AlertMux1(bool brickv_imbalance, bool soc_imbalance, bool cac_limiting, bool cac_limp) {
+  CAN_frame frame = Frame(0x320);
+  frame.data.u8[0] = (uint8_t)(1 | (brickv_imbalance ? 0x20 : 0) | (soc_imbalance ? 0x80 : 0));
+  frame.data.u8[1] = (uint8_t)((cac_limiting ? 0x04 : 0) | (cac_limp ? 0x08 : 0));
+  return frame;
+}
+
+// 0x320 mux 2. a131 bleed FET failure is byte 1 bit 6.
+CAN_frame AlertMux2BleedFet(bool bleed_fet_failure) {
+  CAN_frame frame = Frame(0x320);
+  frame.data.u8[0] = 2;
+  frame.data.u8[1] = (uint8_t)(bleed_fet_failure ? 0x40 : 0);
+  return frame;
+}
+
+// A warning must not turn the system into a fault and must not open anything.
+void ExpectWarningOnly() {
+  EXPECT_NE(datalayer.system.status.system_status, FAULT);
+  EXPECT_EQ(EventState(EVENT_INTERNAL_OPEN_FAULT), EVENT_STATE_INACTIVE);
+  EXPECT_EQ(EventState(EVENT_CONTACTOR_OPEN), EVENT_STATE_INACTIVE);
+  EXPECT_EQ(EventState(EVENT_ERROR_OPEN_CONTACTOR), EVENT_STATE_INACTIVE);
+}
+
+TEST_F(TeslaBatteryTest, BleedFetFailureRaisesWarningAndClears) {
+  init_events();  // Event levels are only assigned here
+  EXPECT_EQ(get_event_pointer(EVENT_TESLA_BLEED_FET_FAILURE)->level, EVENT_LEVEL_WARNING);
+
+  pack_->handle_incoming_can_frame(AlertMux2BleedFet(true));
+  pack_->update_values();
+  EXPECT_TRUE(teslaAlertGet(datalayer_extended.tesla.BMS_alertMatrixActive, 63));
+  EXPECT_EQ(EventState(EVENT_TESLA_BLEED_FET_FAILURE), EVENT_STATE_ACTIVE);
+  EXPECT_EQ(get_event_level(), EVENT_LEVEL_WARNING);
+  ExpectWarningOnly();
+
+  pack_->handle_incoming_can_frame(AlertMux2BleedFet(false));
+  pack_->update_values();
+  EXPECT_FALSE(teslaAlertGet(datalayer_extended.tesla.BMS_alertMatrixActive, 63));
+  EXPECT_EQ(EventState(EVENT_TESLA_BLEED_FET_FAILURE), EVENT_STATE_INACTIVE);
+}
+
+TEST_F(TeslaBatteryTest, CacImbalanceAlertsRaiseWarningAndClear) {
+  init_events();  // Event levels are only assigned here
+  EXPECT_EQ(get_event_pointer(EVENT_TESLA_CAC_IMBALANCE)->level, EVENT_LEVEL_WARNING);
+  EXPECT_EQ(EventState(EVENT_TESLA_CAC_IMBALANCE), EVENT_STATE_INACTIVE);
+
+  // a067 alone
+  pack_->handle_incoming_can_frame(AlertMux1(false, false, true, false));
+  pack_->update_values();
+  EXPECT_TRUE(teslaAlertGet(datalayer_extended.tesla.BMS_alertMatrixActive, 100));
+  EXPECT_FALSE(teslaAlertGet(datalayer_extended.tesla.BMS_alertMatrixActive, 101));
+  EXPECT_EQ(EventState(EVENT_TESLA_CAC_IMBALANCE), EVENT_STATE_ACTIVE);
+  EXPECT_EQ(get_event_level(), EVENT_LEVEL_WARNING);
+  EXPECT_EQ(EventState(EVENT_TESLA_BRICK_IMBALANCE), EVENT_STATE_INACTIVE);
+  ExpectWarningOnly();
+  EXPECT_NE(DetailPage(*pack_).find("data-dtc-code='416'"), std::string::npos);
+
+  // a068 alone keeps it up
+  pack_->handle_incoming_can_frame(AlertMux1(false, false, false, true));
+  pack_->update_values();
+  EXPECT_FALSE(teslaAlertGet(datalayer_extended.tesla.BMS_alertMatrixActive, 100));
+  EXPECT_TRUE(teslaAlertGet(datalayer_extended.tesla.BMS_alertMatrixActive, 101));
+  EXPECT_EQ(EventState(EVENT_TESLA_CAC_IMBALANCE), EVENT_STATE_ACTIVE);
+  EXPECT_NE(DetailPage(*pack_).find("data-dtc-code='417'"), std::string::npos);
+
+  // both set
+  pack_->handle_incoming_can_frame(AlertMux1(false, false, true, true));
+  pack_->update_values();
+  EXPECT_EQ(EventState(EVENT_TESLA_CAC_IMBALANCE), EVENT_STATE_ACTIVE);
+
+  // both clear
+  pack_->handle_incoming_can_frame(AlertMux1(false, false, false, false));
+  pack_->update_values();
+  EXPECT_FALSE(teslaAlertGet(datalayer_extended.tesla.BMS_alertMatrixActive, 100));
+  EXPECT_FALSE(teslaAlertGet(datalayer_extended.tesla.BMS_alertMatrixActive, 101));
+  EXPECT_EQ(EventState(EVENT_TESLA_CAC_IMBALANCE), EVENT_STATE_INACTIVE);
+}
+
+TEST_F(TeslaBatteryTest, BrickAndSocImbalanceAlertsRaiseWarningAndClear) {
+  init_events();  // Event levels are only assigned here
+  EXPECT_EQ(get_event_pointer(EVENT_TESLA_BRICK_IMBALANCE)->level, EVENT_LEVEL_WARNING);
+
+  // a062 alone
+  pack_->handle_incoming_can_frame(AlertMux1(true, false, false, false));
+  pack_->update_values();
+  EXPECT_TRUE(teslaAlertGet(datalayer_extended.tesla.BMS_alertMatrixActive, 32));
+  EXPECT_EQ(EventState(EVENT_TESLA_BRICK_IMBALANCE), EVENT_STATE_ACTIVE);
+  EXPECT_EQ(get_event_level(), EVENT_LEVEL_WARNING);
+  EXPECT_EQ(EventState(EVENT_TESLA_CAC_IMBALANCE), EVENT_STATE_INACTIVE);
+  ExpectWarningOnly();
+
+  // a064 alone keeps it up
+  pack_->handle_incoming_can_frame(AlertMux1(false, true, false, false));
+  pack_->update_values();
+  EXPECT_FALSE(teslaAlertGet(datalayer_extended.tesla.BMS_alertMatrixActive, 32));
+  EXPECT_TRUE(teslaAlertGet(datalayer_extended.tesla.BMS_alertMatrixActive, 34));
+  EXPECT_EQ(EventState(EVENT_TESLA_BRICK_IMBALANCE), EVENT_STATE_ACTIVE);
+
+  // both clear
+  pack_->handle_incoming_can_frame(AlertMux1(false, false, false, false));
+  pack_->update_values();
+  EXPECT_EQ(EventState(EVENT_TESLA_BRICK_IMBALANCE), EVENT_STATE_INACTIVE);
+}
+
+// Neighbouring bits of the same bytes must not raise these warnings:
+// mux 1 byte 1 bits 1 and 4 (a066 / a069) and mux 2 byte 1 bits 5 and 7 (a130 / a132).
+TEST_F(TeslaBatteryTest, NeighbouringAlertBitsDoNotRaiseImbalanceWarnings) {
+  CAN_frame mux1 = Frame(0x320);
+  mux1.data.u8[0] = 1;
+  mux1.data.u8[1] = 0x12;
+  pack_->handle_incoming_can_frame(mux1);
+  CAN_frame mux2 = Frame(0x320);
+  mux2.data.u8[0] = 2;
+  mux2.data.u8[1] = 0xA0;
+  pack_->handle_incoming_can_frame(mux2);
+  pack_->update_values();
+  EXPECT_EQ(EventState(EVENT_TESLA_CAC_IMBALANCE), EVENT_STATE_INACTIVE);
+  EXPECT_EQ(EventState(EVENT_TESLA_BRICK_IMBALANCE), EVENT_STATE_INACTIVE);
+  EXPECT_EQ(EventState(EVENT_TESLA_BLEED_FET_FAILURE), EVENT_STATE_INACTIVE);
+}
+
+// Packs 2 and 3 get their own variant of each warning.
+TEST_F(TeslaBatteryTest, ImbalanceWarningsFollowBatteryIndex) {
+  init_events();  // Event levels are only assigned here
+  for (uint8_t index = 2; index <= 3; index++) {
+    pack_->battery_index = index;
+    pack_->handle_incoming_can_frame(AlertMux2BleedFet(true));
+    pack_->handle_incoming_can_frame(AlertMux1(true, false, true, false));
+    pack_->update_values();
+
+    const int offset = index - 1;
+    EXPECT_EQ(EventState((EVENTS_ENUM_TYPE)(EVENT_TESLA_BLEED_FET_FAILURE + offset)), EVENT_STATE_ACTIVE);
+    EXPECT_EQ(EventState((EVENTS_ENUM_TYPE)(EVENT_TESLA_CAC_IMBALANCE + offset)), EVENT_STATE_ACTIVE);
+    EXPECT_EQ(EventState((EVENTS_ENUM_TYPE)(EVENT_TESLA_BRICK_IMBALANCE + offset)), EVENT_STATE_ACTIVE);
+    EXPECT_EQ(get_event_pointer((EVENTS_ENUM_TYPE)(EVENT_TESLA_BRICK_IMBALANCE + offset))->level, EVENT_LEVEL_WARNING);
+    EXPECT_EQ(EventState(EVENT_TESLA_BLEED_FET_FAILURE), EVENT_STATE_INACTIVE);
+    EXPECT_EQ(EventState(EVENT_TESLA_CAC_IMBALANCE), EVENT_STATE_INACTIVE);
+    EXPECT_EQ(EventState(EVENT_TESLA_BRICK_IMBALANCE), EVENT_STATE_INACTIVE);
+    ExpectWarningOnly();
+
+    pack_->handle_incoming_can_frame(AlertMux2BleedFet(false));
+    pack_->handle_incoming_can_frame(AlertMux1(false, false, false, false));
+    pack_->update_values();
+    EXPECT_EQ(EventState((EVENTS_ENUM_TYPE)(EVENT_TESLA_BLEED_FET_FAILURE + offset)), EVENT_STATE_INACTIVE);
+    EXPECT_EQ(EventState((EVENTS_ENUM_TYPE)(EVENT_TESLA_CAC_IMBALANCE + offset)), EVENT_STATE_INACTIVE);
+    EXPECT_EQ(EventState((EVENTS_ENUM_TYPE)(EVENT_TESLA_BRICK_IMBALANCE + offset)), EVENT_STATE_INACTIVE);
+  }
+  pack_->battery_index = 1;
+}
