@@ -14,7 +14,6 @@
 #include "../network/network_status.h"
 #include "../utils/events.h"
 #include "../utils/logging.h"
-#include "display_events.h"
 #include "fonts.h"
 #include "ssd130x_init.h"
 
@@ -414,7 +413,9 @@ static void print_events(int row, int count) {
   order_events.clear();
   for (int i = 0; i < EVENT_NOF_EVENTS; i++) {
     auto event_pointer = get_event_pointer((EVENTS_ENUM_TYPE)i);
-    if (oled_shows_event((EVENTS_ENUM_TYPE)i, *event_pointer)) {
+    // Reset causes are set once at boot and never cleared, so they stay listed
+    if (event_pointer->level > EVENT_LEVEL_INFO &&
+        (event_pointer->state == EVENT_STATE_ACTIVE || event_pointer->state == EVENT_STATE_ACTIVE_LATCHED)) {
       order_events.push_back({static_cast<EVENTS_ENUM_TYPE>(i), event_pointer});
     }
   }
