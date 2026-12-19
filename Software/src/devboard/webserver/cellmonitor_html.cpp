@@ -142,22 +142,27 @@ const char panel[] =
 // next to invisible on the two pixel wide bars of a phone.
 const char page_script[] = R"html(<script>
 const g=i=>document.getElementById(i),G=g('graph'),V=g('val'),C=g('cells'),T=g('volt'),Y=g('lgd'),B=g('bal'),P=G.parentNode;
-let d=[],b=[],p=-1,t;
+let d=[],b=[],p=-1,t,u,e;
 const H=(j,o,z=b[j])=>{G.children[j].style.background=o?'#fff':z?'#0ff':'blue';C.children[j].style.background=o?z?'#066':'blue':''},
 S=i=>{if(p in d)H(p,0);H(p=i,1);V.textContent='Cell '+(i+1)+': '+d[i]+' mV'+(b[i]?' (balancing)':'')},
 h=s=>(s/3600).toFixed(1)+' h',
-R=([ph,ps,v,r,c,w,s0,s1,dh,dm,f0,f1,f2,mv])=>{
+R=([ph,ps,v,r,c,w,s0,s1,dh,dm,f0,f1,f2,mv],sp)=>{
 const L=['','Balancing','Not balancing','Balancing: inconclusive'],O=['#555','#0ff','#999','#f90'],
 x=['',' The rest ended after '+h(w)+', 2 h are needed.',' The cells were within 5 mV, too close to tell.'][r]||'',
 n=v&&('From a '+h(w)+' rest: spread '+s0+' to '+s1+' mV, high cells '+(dh/(w||1)*360).toFixed(1)+' mV/h against the median '
 +(dm/(w||1)*360).toFixed(1)+' mV/h.'+(f0?' Fastest: cells '+[f0,f1,f2].filter(x=>x).join(', ')+'.':'')+x),
 q=v?' Last rest ('+h(w)+'): '+L[v].replace('Balancing: ','').toLowerCase()+'.':'';
-return c?[L[v],O[v],n]:ph==4?['Balancing: waiting',O[0],'Balancing detection needs max cell \u2265 '+(mv/1000).toFixed(2)+' V'+(mv==3350?' (LFP)':'')+q]:ph==2?['Balancing: calculating',O[0],'At rest '+(ps/60|0)+' min. Measuring starts at 45 min and takes 2 h.'+q]
+(u=c?[L[v],O[v],n]:ph==4?['Balancing: waiting',O[0],'Balancing detection needs max cell \u2265 '+(mv/1000).toFixed(2)+' V'+(mv==3350?' (LFP)':'')+q]:ph==2?['Balancing: calculating',O[0],'At rest '+(ps/60|0)+' min. Measuring starts at 45 min and takes 2 h.'+q]
 :ph==3?['Balancing: calculating',O[0],'Measuring '+h(ps)+' of 2.0 h.'+q]
-:v?[L[v],O[v],'Current is above 2 A now. '+n]:['Balancing: waiting',O[0],'Checks once the current stays under 2 A.']},
+:v?[L[v],O[v],'Current is above 2 A now. '+n]:['Balancing: waiting',O[0],'Checks once the current stays under 2 A.']),
+// No balancing reported, and the cells shown are within 10 mV while the highest cell is in the voltage
+// window detection runs in (not VoltageTooLow, which keeps its hysteresis): nothing to balance
+e=ph!=4&&(v==2||v==3&&r==2)&&(c||ph!=2&&ph!=3);
+return e&&sp<=10?['No balancing needed',O[2],u[2]]:u},
+
 draw=j=>{
 d=j.d;b=j.b;G.textContent=C.textContent='';
-const k=b.some(x=>x),I=!k&&j.i&&R(j.i);
+const k=b.some(x=>x),I=!k&&j.i&&R(j.i,j.d.length?Math.max(...j.d)-Math.min(...j.d):1/0);
 Y.textContent=k?(j.p?'Pending':'Balancing'):I?I[0]:j.a?'Balancing is active now!':'';
 Y.style.background=k?'#0ff':I?I[1]:'#f90';Y.style.color=I&&I[1]=='#555'?'#fff':'#000';Y.hidden=!Y.textContent;
 B.hidden=!I;B.textContent=I?I[2]:'';
