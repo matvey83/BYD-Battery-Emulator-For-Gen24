@@ -5,6 +5,7 @@
 #include "../../Software/src/battery/BATTERIES.h"
 #include "../../Software/src/battery/TESLA-BATTERY.h"
 #include "../../Software/src/datalayer/datalayer.h"
+#include "../../Software/src/devboard/utils/events.h"
 
 // Host tests for the Tesla Model 3/Y 0x221 (VCFRONT_LVPowerState) mode test: the web UI can select
 // Drive, Accessory or Conditioning while the contactors are allowed to close, and the shutdown
@@ -339,3 +340,261 @@ TEST_F(Tesla221ModeTest, ChargeLimitIsZeroDuringShutdownAccessoryWithDriveSelect
   ASSERT_EQ(pack_->get_221_commanded_mode(), 0);
   EXPECT_EQ(datalayer.battery.status.max_charge_power_W, kChargeW);
 }
+
+// Auto full mode (setting T221FULL): switches the 0x221 mode test from Drive to Accessory or Conditioning after
+// 60 s at 100 % scaled SOC and < 5 A, and back to Drive on >= 5 A discharge for 5 s or below 98 % scaled SOC.
+
+void set_millis64(uint64_t time);
+
+namespace {
+
+// 0x132: voltage in centivolts, current as a signed 16-bit word in deciamperes (negative = discharge).
+CAN_frame AutoFullCurrent(int16_t current_dA) {
+  CAN_frame frame = {};
+  frame.ID = 0x132;
+  frame.DLC = 8;
+  const uint16_t volts = 37030;
+  const uint16_t bits = (uint16_t)current_dA;
+  frame.data.u8[0] = (uint8_t)(volts & 0xFF);
+  frame.data.u8[1] = (uint8_t)(volts >> 8);
+  frame.data.u8[2] = (uint8_t)(bits & 0xFF);
+  frame.data.u8[3] = (uint8_t)(bits >> 8);
+  return frame;
+}
+
+class Tesla221AutoFullTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    saved_type_ = user_selected_battery_type;
+    user_selected_battery_type = BatteryType::TeslaModel3Y;
+    datalayer.system.status.inverter_allows_contactor_closing = true;
+    datalayer.system.status.system_status = ACTIVE;
+    datalayer.system.info.equipment_stop_active = false;
+    datalayer.battery.status.override_charge_power_W = kChargeW;
+    set_tesla_221_auto_mode(0, false);
+    time_ms_ = 1000000;
+    set_millis64(time_ms_);
+    pack_ = new TeslaBattery();
+    pack_->setup();
+  }
+
+  void TearDown() override {
+    set_tesla_221_auto_mode(0, false);
+    delete pack_;
+    user_selected_battery_type = saved_type_;
+    datalayer.battery.status.reported_soc = 0;
+    datalayer.system.info.equipment_stop_active = false;
+    datalayer.system.status.system_status = ACTIVE;
+    datalayer.system.status.inverter_allows_contactor_closing = true;
+  }
+
+  // One 1 Hz update_values() pass at the current time, with the given scaled SOC and current, then +1 s.
+  void Step(uint16_t soc, int16_t current_dA) {
+    datalayer.battery.status.reported_soc = soc;
+    pack_->handle_incoming_can_frame(AutoFullCurrent(current_dA));
+    pack_->update_values();
+    time_ms_ += 1000;
+    set_millis64(time_ms_);
+  }
+
+  // Steps for the given number of seconds.
+  void Run(uint16_t soc, int16_t current_dA, int seconds) {
+    for (int i = 0; i < seconds; i++) {
+      Step(soc, current_dA);
+    }
+  }
+
+  // Brings the pack to auto-active Accessory (setting 1) or Conditioning (setting 2).
+  void EnterAuto(uint8_t setting) {
+    set_tesla_221_auto_mode(setting, false);
+    Run(10000, 0, 61);
+    ASSERT_EQ(pack_->get_221_test_mode(), setting);
+  }
+
+  static constexpr uint32_t kChargeW = 5000;
+  TeslaBattery* pack_ = nullptr;
+  BatteryType saved_type_ = BatteryType::None;
+  uint64_t time_ms_ = 0;
+};
+
+TEST_F(Tesla221AutoFullTest, DefaultOffNeverAutoSwitches) {
+  EXPECT_EQ(get_tesla_221_auto_mode(), 0);
+  Run(10000, 0, 180);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  EXPECT_EQ(pack_->get_221_commanded_mode(), 0);
+}
+
+TEST_F(Tesla221AutoFullTest, SwitchesToAccessoryAfter60sAndBlocksCharging) {
+  set_tesla_221_auto_mode(1, false);
+  Run(10000, 10, 60);  // t = 0 .. 59 s
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  Step(10000, -10);  // t = 60 s
+  EXPECT_EQ(pack_->get_221_test_mode(), 1);
+  EXPECT_EQ(pack_->get_221_commanded_mode(), 1);
+  EXPECT_EQ(pack_->get_221_charge_block_mode(), 1);
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 0u);
+}
+
+TEST_F(Tesla221AutoFullTest, SwitchesToConditioningAfter60sAndBlocksCharging) {
+  set_tesla_221_auto_mode(2, false);
+  Run(10000, 0, 60);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  Step(10000, 0);
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+  EXPECT_EQ(pack_->get_221_commanded_mode(), 2);
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 0u);
+}
+
+TEST_F(Tesla221AutoFullTest, DwellResetsWhenCurrentReaches5A) {
+  set_tesla_221_auto_mode(1, false);
+  Run(10000, 0, 40);
+  Step(10000, 50);  // 5.0 A charge: resets the dwell
+  Run(10000, 0, 60);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  Step(10000, 0);  // 60 s after the reset
+  EXPECT_EQ(pack_->get_221_test_mode(), 1);
+}
+
+TEST_F(Tesla221AutoFullTest, DwellResetsWhenSocDropsBelow100) {
+  set_tesla_221_auto_mode(2, false);
+  Run(10000, 0, 40);
+  Step(9999, 0);
+  Run(10000, 0, 60);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  Step(10000, 0);
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+}
+
+TEST_F(Tesla221AutoFullTest, ReturnsToDriveAfter5sOfDischarge) {
+  EnterAuto(1);
+  Run(10000, -50, 5);  // 5.0 A discharge for 0 .. 4 s
+  EXPECT_EQ(pack_->get_221_test_mode(), 1);
+  Step(10000, -60);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  Step(10000, -60);
+  EXPECT_EQ(pack_->get_221_commanded_mode(), 0);
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, kChargeW);
+}
+
+TEST_F(Tesla221AutoFullTest, DischargeDwellRestartsWhenDischargeStops) {
+  EnterAuto(2);
+  Run(10000, -60, 3);
+  Step(10000, -49);  // below 5 A discharge: restarts the 5 s
+  Run(10000, -60, 5);
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+  Step(10000, -60);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+}
+
+TEST_F(Tesla221AutoFullTest, ReturnsToDriveImmediatelyBelow98Percent) {
+  EnterAuto(1);
+  Step(9800, 0);
+  EXPECT_EQ(pack_->get_221_test_mode(), 1);
+  Step(9799, 0);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  EXPECT_EQ(pack_->get_221_commanded_mode(), 0);
+}
+
+TEST_F(Tesla221AutoFullTest, ManualDriveAtFullIsHeldUntilBelow98Percent) {
+  EnterAuto(1);
+  ASSERT_TRUE(pack_->set_221_test_mode(0));  // user clicks Drive
+  Run(10000, 0, 120);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  Run(9850, 0, 120);  // still >= 98 %
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  Step(9799, 0);  // released
+  Run(10000, 0, 60);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  Step(10000, 0);
+  EXPECT_EQ(pack_->get_221_test_mode(), 1);
+}
+
+TEST_F(Tesla221AutoFullTest, TogglingSettingReleasesManualDriveHold) {
+  EnterAuto(1);
+  ASSERT_TRUE(pack_->set_221_test_mode(0));
+  Run(10000, 0, 90);
+  ASSERT_EQ(pack_->get_221_test_mode(), 0);
+  set_tesla_221_auto_mode(0, false);
+  Step(10000, 0);
+  set_tesla_221_auto_mode(1, false);
+  Run(10000, 0, 60);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  Step(10000, 0);
+  EXPECT_EQ(pack_->get_221_test_mode(), 1);
+}
+
+TEST_F(Tesla221AutoFullTest, DisablingSettingWhileAutoActiveReturnsToDrive) {
+  EnterAuto(2);
+  set_tesla_221_auto_mode(0, false);
+  Step(10000, 0);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  EXPECT_EQ(pack_->get_221_commanded_mode(), 0);
+  Run(10000, 0, 120);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+}
+
+TEST_F(Tesla221AutoFullTest, ChangingSettingWhileAutoActiveSwitchesImmediately) {
+  EnterAuto(1);
+  set_tesla_221_auto_mode(2, false);
+  Step(10000, 0);
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+  EXPECT_EQ(pack_->get_221_commanded_mode(), 2);
+  set_tesla_221_auto_mode(1, false);
+  Step(10000, 0);
+  EXPECT_EQ(pack_->get_221_test_mode(), 1);
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 0u);
+}
+
+TEST_F(Tesla221AutoFullTest, ManualAccessoryClickEndsAutoControl) {
+  EnterAuto(1);
+  ASSERT_TRUE(pack_->set_221_test_mode(2));  // user picks Conditioning
+  Step(10000, -80);
+  Run(10000, -80, 10);  // discharge would have returned auto mode to Drive
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+}
+
+TEST_F(Tesla221AutoFullTest, ShutdownSuppressesAutoSwitch) {
+  set_tesla_221_auto_mode(1, false);
+  datalayer.system.info.equipment_stop_active = true;
+  Run(10000, 0, 120);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  datalayer.system.info.equipment_stop_active = false;
+  Run(10000, 0, 60);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  Step(10000, 0);
+  EXPECT_EQ(pack_->get_221_test_mode(), 1);
+
+  // The inverter blocking contactor closing suppresses it too.
+  ASSERT_TRUE(pack_->set_221_test_mode(0));
+  Step(9799, 0);
+  datalayer.system.status.inverter_allows_contactor_closing = false;
+  Run(10000, 0, 120);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  datalayer.system.status.inverter_allows_contactor_closing = true;
+}
+
+TEST_F(Tesla221AutoFullTest, ModelSXIsNotAffected) {
+  user_selected_battery_type = BatteryType::TeslaModelSX;
+  TeslaBattery sx;
+  sx.setup();
+  set_tesla_221_auto_mode(1, false);
+  for (int i = 0; i < 120; i++) {
+    datalayer.battery.status.reported_soc = 10000;
+    sx.update_values();
+    time_ms_ += 1000;
+    set_millis64(time_ms_);
+  }
+  EXPECT_EQ(sx.get_221_test_mode(), 0);
+}
+
+TEST_F(Tesla221AutoFullTest, DwellSurvivesMillisWraparound) {
+  time_ms_ = 0xFFFFFFFFull - 30000;
+  set_millis64(time_ms_);
+  set_tesla_221_auto_mode(1, false);
+  Run(10000, 0, 60);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  Step(10000, 0);
+  EXPECT_EQ(pack_->get_221_test_mode(), 1);
+}
+
+}  // namespace
