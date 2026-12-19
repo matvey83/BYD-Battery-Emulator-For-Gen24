@@ -1,0 +1,11 @@
+{
+"rules": [
+{
+"primary-output": "CMakeFiles/tests.dir/qnhck_shunt_tests.cpp.o",
+"requires": [
+]
+}
+],
+"version": 0,
+"revision": 0
+}

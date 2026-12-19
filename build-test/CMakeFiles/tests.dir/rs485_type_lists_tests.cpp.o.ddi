@@ -1,0 +1,11 @@
+{
+"rules": [
+{
+"primary-output": "CMakeFiles/tests.dir/rs485_type_lists_tests.cpp.o",
+"requires": [
+]
+}
+],
+"version": 0,
+"revision": 0
+}

@@ -1,0 +1,11 @@
+{
+"rules": [
+{
+"primary-output": "CMakeFiles/tests.dir/bms_reset_tests.cpp.o",
+"requires": [
+]
+}
+],
+"version": 0,
+"revision": 0
+}

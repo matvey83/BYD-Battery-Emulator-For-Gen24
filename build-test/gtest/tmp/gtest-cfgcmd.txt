@@ -1,0 +1,1 @@
+cmd='/home/box/.platformio/tools/tool-cmake/bin/cmake;-GNinja;-S;<SOURCE_DIR><SOURCE_SUBDIR>;-B;<BINARY_DIR>'

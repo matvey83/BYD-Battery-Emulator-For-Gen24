@@ -1,0 +1,11 @@
+{
+"rules": [
+{
+"primary-output": "CMakeFiles/tests.dir/battery/PylonBatteryTest.cpp.o",
+"requires": [
+]
+}
+],
+"version": 0,
+"revision": 0
+}

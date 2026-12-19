@@ -1,0 +1,11 @@
+{
+"rules": [
+{
+"primary-output": "CMakeFiles/tests.dir/workspace/repos/worktrees/BYD-Battery-Emulator-For-Gen24/tmp_pr25/Software/src/battery/TEST-FAKE-BATTERY.cpp.o",
+"requires": [
+]
+}
+],
+"version": 0,
+"revision": 0
+}
