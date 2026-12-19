@@ -414,8 +414,7 @@ static void print_events(int row, int count) {
   for (int i = 0; i < EVENT_NOF_EVENTS; i++) {
     auto event_pointer = get_event_pointer((EVENTS_ENUM_TYPE)i);
     // Reset causes are set once at boot and never cleared, so they stay listed
-    if (event_pointer->level > EVENT_LEVEL_INFO &&
-        (event_pointer->state == EVENT_STATE_ACTIVE || event_pointer->state == EVENT_STATE_ACTIVE_LATCHED)) {
+    if (event_pointer->level > EVENT_LEVEL_INFO && is_event_active(event_pointer)) {
       order_events.push_back({static_cast<EVENTS_ENUM_TYPE>(i), event_pointer});
     }
   }
