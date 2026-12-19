@@ -1,5 +1,0 @@
-if(EXISTS "/workspace/repos/worktrees/BYD-Battery-Emulator-For-Gen24/tmp_pr25/build-test/tests[1]_tests.cmake")
-  include("/workspace/repos/worktrees/BYD-Battery-Emulator-For-Gen24/tmp_pr25/build-test/tests[1]_tests.cmake")
-else()
-  add_test(tests_NOT_BUILT tests_NOT_BUILT)
-endif()

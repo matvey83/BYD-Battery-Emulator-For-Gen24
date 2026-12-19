@@ -1,5 +1,0 @@
-/workspace/repos/worktrees/BYD-Battery-Emulator-For-Gen24/tmp_pr25/build-test/CMakeFiles/gtest.dir
-/workspace/repos/worktrees/BYD-Battery-Emulator-For-Gen24/tmp_pr25/build-test/CMakeFiles/tests.dir
-/workspace/repos/worktrees/BYD-Battery-Emulator-For-Gen24/tmp_pr25/build-test/CMakeFiles/test.dir
-/workspace/repos/worktrees/BYD-Battery-Emulator-For-Gen24/tmp_pr25/build-test/CMakeFiles/edit_cache.dir
-/workspace/repos/worktrees/BYD-Battery-Emulator-For-Gen24/tmp_pr25/build-test/CMakeFiles/rebuild_cache.dir

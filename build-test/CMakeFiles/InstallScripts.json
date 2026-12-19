@@ -1,7 +1,0 @@
-{
-	"InstallScripts" : 
-	[
-		"/workspace/repos/worktrees/BYD-Battery-Emulator-For-Gen24/tmp_pr25/build-test/cmake_install.cmake"
-	],
-	"Parallel" : false
-}
