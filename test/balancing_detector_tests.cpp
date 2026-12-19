@@ -374,7 +374,7 @@ TEST(BalancingDetector, DroppingBelowTheVoltageGateEndsTheRest) {
   pack.run(45 * 60 + 3 * HOUR);
   ASSERT_EQ(pack.out.verdict, BalancingVerdict::Detected);
   pack.base_mV = 3900;
-  pack.run(1);
+  pack.run(5 * 60);  // The smoothed cells take a few minutes to follow the drop
   EXPECT_EQ(pack.out.phase, BalancingRestPhase::VoltageTooLow);
   EXPECT_EQ(pack.out.verdict, BalancingVerdict::Detected);  // Stays on show
   EXPECT_FALSE(pack.out.verdict_current);                   // but marked as from the last rest
@@ -383,4 +383,65 @@ TEST(BalancingDetector, DroppingBelowTheVoltageGateEndsTheRest) {
   pack.base_mV = 4100;
   pack.run(10 * 60);
   EXPECT_EQ(pack.out.phase, BalancingRestPhase::Settling);
+}
+
+// Every cell at the same voltage, so the highest cell sits right at `level_mV` apart from the noise
+static void run_flat(Pack& pack, uint16_t level_mV, uint32_t seconds) {
+  for (uint32_t s = 0; s < seconds; s++, pack.now_s++) {
+    for (uint8_t i = 0; i < CELLS; i++) {
+      pack.cells[i] = (uint16_t)(level_mV + (int)((pack.now_s * 7 + i * 13) % 3) - 1);  // +-1 mV noise
+    }
+    pack.detector.update(pack.now_s * 1000u, 0, pack.cells, CELLS, pack.threshold_mV, pack.out);
+  }
+}
+
+TEST(BalancingDetector, NoiseAtTheVoltageGateDoesNotResetTheRest) {
+  for (uint16_t threshold : {(uint16_t)3350, (uint16_t)4000}) {
+    Pack pack;
+    pack.threshold_mV = threshold;
+    run_flat(pack, threshold, 20 * 60);
+    ASSERT_EQ(pack.out.phase, BalancingRestPhase::Settling);
+    const uint32_t settled_s = pack.out.phase_s;
+    EXPECT_GE(settled_s, 20 * 60 - 1);
+
+    run_flat(pack, threshold, 25 * 60 + 2);
+    EXPECT_EQ(pack.out.phase, BalancingRestPhase::Measuring);  // Settling was not restarted
+
+    run_flat(pack, threshold, 2 * HOUR + 2 * 60);
+    EXPECT_EQ(pack.out.phase, BalancingRestPhase::Measuring);
+    EXPECT_NE(pack.out.verdict, BalancingVerdict::None);  // Reached a verdict (inconclusive: no spread)
+    EXPECT_TRUE(pack.out.verdict_current);
+  }
+}
+
+TEST(BalancingDetector, VoltageGateHasTenMillivoltHysteresis) {
+  for (uint16_t threshold : {(uint16_t)3350, (uint16_t)4000}) {
+    Pack pack;
+    pack.threshold_mV = threshold;
+
+    // Just below the threshold the gate stays closed
+    run_flat(pack, threshold - 3, 5 * 60);
+    EXPECT_EQ(pack.out.phase, BalancingRestPhase::VoltageTooLow);
+
+    run_flat(pack, threshold + 2, 20 * 60);
+    ASSERT_EQ(pack.out.phase, BalancingRestPhase::Settling);
+
+    // Inside the 10 mV band the rest carries on
+    run_flat(pack, threshold - 6, 10 * 60);
+    EXPECT_EQ(pack.out.phase, BalancingRestPhase::Settling);
+    EXPECT_GE(pack.out.phase_s, 25 * 60);  // Counting on from before the drop, not restarted
+
+    // Below threshold - 10 mV it closes (give the smoothing a few minutes to follow)
+    run_flat(pack, threshold - 15, 5 * 60);
+    EXPECT_EQ(pack.out.phase, BalancingRestPhase::VoltageTooLow);
+
+    // Closed: inside the band is not enough to open it again
+    run_flat(pack, threshold - 5, 5 * 60);
+    EXPECT_EQ(pack.out.phase, BalancingRestPhase::VoltageTooLow);
+
+    // Back at the threshold it opens, and the rest starts with the settling time
+    run_flat(pack, threshold + 2, 60);
+    EXPECT_EQ(pack.out.phase, BalancingRestPhase::Settling);
+    EXPECT_LE(pack.out.phase_s, 60u);
+  }
 }

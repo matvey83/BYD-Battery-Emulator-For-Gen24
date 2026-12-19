@@ -24,6 +24,7 @@ class BalancingDetector {
   static constexpr uint32_t SETTLE_S = 45u * 60u;
   static constexpr uint32_t MIN_MEASURE_S = 2u * 60u * 60u;
   static constexpr uint32_t EVALUATE_EVERY_S = 60u;
+  static constexpr uint16_t GATE_HYSTERESIS_mV = 10;   // Once passed, the voltage gate closes this far below
   static constexpr uint16_t MIN_SPREAD_mV = 5;         // Below this the cells are within noise
   static constexpr uint16_t HIGH_ABOVE_MEDIAN_mV = 5;  // A high cell, at the baseline
   static constexpr int32_t HIGH_DROP_dmV = 30;         // High cells fall 3 mV more than the median
@@ -45,14 +46,17 @@ class BalancingDetector {
     out.phase_s = 0;
   }
 
-  // min_max_cell_mV: detection only runs while the highest cell that has been read is at least this
-  // high (3350 mV for LFP, 4000 mV otherwise). Below it the rest is ended and the phase is VoltageTooLow.
+  // min_max_cell_mV: detection only runs while the highest smoothed cell is at least this high
+  // (3350 mV for LFP, 4000 mV otherwise). Below it the rest is ended and the phase is VoltageTooLow.
+  // Once the gate has passed, it only closes again below min_max_cell_mV - GATE_HYSTERESIS_mV, so
+  // ADC noise right at the threshold does not keep resetting the settling time.
   void update(uint32_t now_ms, int32_t current_dA, const uint16_t* cells_mV, uint8_t cells, uint16_t min_max_cell_mV,
               BalancingInference& out) {
     out.min_max_cell_mV = min_max_cell_mV;
     if (cells == 0 || cells > MAX_AMOUNT_CELLS) {
       end_rest(out);
       cells_ = 0;
+      gate_open_ = false;
       return;
     }
     if (cells != cells_) {  // First reading, or the cell count changed: start over
@@ -76,16 +80,25 @@ class BalancingDetector {
         ema_q8_[i] += (v - ema_q8_[i]) / 32;
       }
     }
-    uint16_t max_mV = 0;
+    // Highest smoothed cell, mV * 256 (the raw reading only for a cell the averages have not seen)
+    int32_t max_q8 = 0;
     for (uint8_t i = 0; i < cells_; i++) {
-      if (cells_mV[i] != 0) {
-        max_mV = std::max(max_mV, cells_mV[i]);
-      }
+      const int32_t v = ema_q8_[i] != 0 ? ema_q8_[i] : (int32_t)cells_mV[i] * 256;
+      max_q8 = std::max(max_q8, v);
     }
-    if (max_mV != 0 && max_mV < min_max_cell_mV) {
-      end_rest(out);
-      out.phase = BalancingRestPhase::VoltageTooLow;
-      return;
+    if (max_q8 != 0) {
+      if (gate_open_) {
+        const uint16_t close_below_mV =
+            min_max_cell_mV > GATE_HYSTERESIS_mV ? (uint16_t)(min_max_cell_mV - GATE_HYSTERESIS_mV) : 0;
+        gate_open_ = max_q8 >= (int32_t)close_below_mV * 256;
+      } else {
+        gate_open_ = max_q8 >= (int32_t)min_max_cell_mV * 256;
+      }
+      if (!gate_open_) {
+        end_rest(out);
+        out.phase = BalancingRestPhase::VoltageTooLow;
+        return;
+      }
     }
     if (!quiet) {
       return;
@@ -226,6 +239,7 @@ class BalancingDetector {
   uint8_t cells_ = 0;
   bool at_rest_ = false;
   bool measuring_ = false;
+  bool gate_open_ = false;  // The highest smoothed cell passed min_max_cell_mV
 };
 
 #endif
