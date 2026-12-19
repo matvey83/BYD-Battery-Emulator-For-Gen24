@@ -82,6 +82,11 @@ class BydAttoBattery : public CanBattery {
 
   static constexpr const char* Name = "BYD Atto 3/Seal/Dolphin";
 
+  // The generic balancing status (web cell monitor, MQTT) for a state of the opt-in balancing
+  // hold: UNKNOWN when the feature is off, READY when idle, BLOCKED while the pack settles or
+  // opens, ACTIVE while it is held open or closing again, ERROR when it would not close.
+  static balancing_status_enum balancing_status_for(uint8_t hold_state, bool enabled);
+
   bool supports_charged_energy() { return true; }
   bool supports_reset_crash() { return true; }
   void reset_crash() { datalayer_bydatto->UserRequestCrashReset = true; }

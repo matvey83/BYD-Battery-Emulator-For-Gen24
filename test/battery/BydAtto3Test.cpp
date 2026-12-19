@@ -1299,3 +1299,16 @@ TEST(BydAtto3Tests, FullChargeScheduleLiftsTheSocWindowTop) {
   delete battery;
   datalayer_extended.bydAtto3 = saved;
 }
+
+// Hold states as the battery page names them: 0 Idle, 1 Armed, 2 Opening, 3 Holding open, 4 Closing,
+// 5 Close failed.
+TEST(BydAtto3Tests, MapsTheBalancingHoldToTheGenericBalancingStatus) {
+  EXPECT_EQ(BydAttoBattery::balancing_status_for(0, false), BALANCING_STATUS_UNKNOWN);
+  EXPECT_EQ(BydAttoBattery::balancing_status_for(0, true), BALANCING_STATUS_READY);
+  EXPECT_EQ(BydAttoBattery::balancing_status_for(1, true), BALANCING_STATUS_BLOCKED);
+  EXPECT_EQ(BydAttoBattery::balancing_status_for(2, true), BALANCING_STATUS_BLOCKED);
+  EXPECT_EQ(BydAttoBattery::balancing_status_for(3, true), BALANCING_STATUS_ACTIVE);
+  EXPECT_EQ(BydAttoBattery::balancing_status_for(4, false), BALANCING_STATUS_ACTIVE)
+      << "turned off mid-hold: still closing back up";
+  EXPECT_EQ(BydAttoBattery::balancing_status_for(5, true), BALANCING_STATUS_ERROR);
+}
