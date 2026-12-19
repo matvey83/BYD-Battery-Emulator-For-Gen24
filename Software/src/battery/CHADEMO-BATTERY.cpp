@@ -173,6 +173,12 @@ void ChademoBattery::process_vehicle_charging_session(CAN_frame rx_frame) {
     return;
   }
 
+  if (x102_chg_session.f.fault.FaultHighBatteryTemperature || x102_chg_session.s.status.StatusChargingError) {
+    logging.println("Vehicle indicates fault, high battery temperature or charging system error.");
+    CHADEMO_Status = CHADEMO_STOP;
+    return;
+  }
+
   // end
   if (priorTargetBatteryVoltage > 0 && newTargetBatteryVoltage == 0) {
     CHADEMO_Status = CHADEMO_STOP;
