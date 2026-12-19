@@ -6,6 +6,11 @@
 void check_parallel_battery_safety(uint8_t batteryNumber) {
   /* Before the checks are started, we need to know the battery is alive via CAN, and that the voltages have ben read*/
   if ((batteryNumber == 2) && battery2_detected) {
+    if (datalayer.battery2.status.CAN_battery_still_alive == 0 ||
+        datalayer.battery2.status.real_bms_status == BMS_FAULT) {
+      datalayer.system.status.battery2_allowed_contactor_closing = false;  // Silent or faulted: its data is not live
+      return;
+    }
     if (datalayer.battery.status.voltage_dV == 0 || datalayer.battery2.status.voltage_dV == 0) {
       return;  // 0 = not decoded yet, every pack starts there. Both are needed to start the check
     }
@@ -37,6 +42,11 @@ void check_parallel_battery_safety(uint8_t batteryNumber) {
   }
 
   if ((batteryNumber == 3) && battery3_detected) {
+    if (datalayer.battery3.status.CAN_battery_still_alive == 0 ||
+        datalayer.battery3.status.real_bms_status == BMS_FAULT) {
+      datalayer.system.status.battery3_allowed_contactor_closing = false;  // Silent or faulted: its data is not live
+      return;
+    }
     if (datalayer.battery.status.voltage_dV == 0 || datalayer.battery3.status.voltage_dV == 0) {
       return;  // 0 = not decoded yet, every pack starts there. Both are needed to start the check
     }

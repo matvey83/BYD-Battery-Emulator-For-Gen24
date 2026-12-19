@@ -159,3 +159,26 @@ TEST_F(VoltageSyncTest, ZeroVoltageSkipsCheck) {
   // Should remain unchanged — early return
   EXPECT_TRUE(datalayer.system.status.battery2_allowed_contactor_closing);
 }
+
+// A pack whose BMS has gone silent or reports a fault leaves the DC link, however well its last
+// (frozen) voltage matches. Before, only a >1.5 V mismatch for 10 s or pack 1's FAULT did that.
+TEST_F(VoltageSyncTest, SilentOrFaultedPackIsNotAllowedToStayJoined) {
+  datalayer.battery.status.voltage_dV = 3750;
+  datalayer.battery2.status.voltage_dV = 3750;
+  datalayer.battery3.status.voltage_dV = 3750;
+  check_parallel_battery_safety(2);
+  check_parallel_battery_safety(3);
+  ASSERT_TRUE(datalayer.system.status.battery2_allowed_contactor_closing);
+  ASSERT_TRUE(datalayer.system.status.battery3_allowed_contactor_closing);
+
+  datalayer.battery2.status.CAN_battery_still_alive = 0;
+  datalayer.battery3.status.real_bms_status = BMS_FAULT;
+  check_parallel_battery_safety(2);
+  check_parallel_battery_safety(3);
+  EXPECT_FALSE(datalayer.system.status.battery2_allowed_contactor_closing);
+  EXPECT_FALSE(datalayer.system.status.battery3_allowed_contactor_closing);
+
+  datalayer.battery2.status.CAN_battery_still_alive = CAN_STILL_ALIVE;  // Talking again: rejoins
+  check_parallel_battery_safety(2);
+  EXPECT_TRUE(datalayer.system.status.battery2_allowed_contactor_closing);
+}
