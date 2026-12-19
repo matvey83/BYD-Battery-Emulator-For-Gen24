@@ -1082,8 +1082,8 @@ void TeslaBattery::
   //Safety checks for CAN message sending
   if ((datalayer.system.status.inverter_allows_contactor_closing == true) &&
       (datalayer.system.status.system_status != FAULT) && (!datalayer.system.info.equipment_stop_active)) {
-    // Carry on: 0x221 DRIVE state & reset power down timer
-    vehicleState = CAR_DRIVE;
+    // Carry on: 0x221 mode selected by the 0x221 mode test (DRIVE by default) & reset power down timer
+    vehicleState = test_221_mode.load(std::memory_order_relaxed);
     powerDownSeconds = 9;
   } else {
     // Faulted state, or inverter blocks contactor closing
@@ -2176,6 +2176,14 @@ void TeslaBattery::transmit_can(unsigned long currentMillis) {
         generateMuxFrameCounterChecksum(TESLA_221_ACCESSORY_Mux1, frameCounter_TESLA_221, 52, 4, 56, 8);
         transmit_can_frame(&TESLA_221_ACCESSORY_Mux1);
       }
+    } else if (vehicleState == CONDITIONING) {
+      if (alternateMux) {
+        generateMuxFrameCounterChecksum(TESLA_221_CONDITIONING_Mux0, frameCounter_TESLA_221, 52, 4, 56, 8);
+        transmit_can_frame(&TESLA_221_CONDITIONING_Mux0);
+      } else {
+        generateMuxFrameCounterChecksum(TESLA_221_CONDITIONING_Mux1, frameCounter_TESLA_221, 52, 4, 56, 8);
+        transmit_can_frame(&TESLA_221_CONDITIONING_Mux1);
+      }
     } else if (vehicleState == GOING_DOWN) {
       if (alternateMux) {
         generateMuxFrameCounterChecksum(TESLA_221_GOING_DOWN_Mux0, frameCounter_TESLA_221, 52, 4, 56, 8);
@@ -2491,6 +2499,50 @@ void printDebugIfActive(uint8_t symbol, const char* message) {
   if (symbol == 1) {
     logging.print("Error: ");
     logging.println(message);
+  }
+}
+
+bool TeslaBattery::set_221_test_mode(uint8_t mode) {
+  if (!supports_221_mode_test()) {
+    return false;
+  }
+  // Only store the selection. update_values() is the sole writer of vehicleState: it applies the
+  // selection on its next run while the contactors are allowed to close, and the shutdown sequence
+  // keeps overriding it otherwise. Writing vehicleState here (from the web task) could race with
+  // the shutdown sequence in update_values() and send the selected mode while contactors are
+  // commanded open.
+  switch (mode) {
+    case 0:
+      test_221_mode.store(CAR_DRIVE, std::memory_order_relaxed);
+      return true;
+    case 1:
+      test_221_mode.store(ACCESSORY, std::memory_order_relaxed);
+      return true;
+    case 2:
+      test_221_mode.store(CONDITIONING, std::memory_order_relaxed);
+      return true;
+    default:
+      return false;
+  }
+}
+
+uint8_t TeslaBattery::get_221_test_mode() {
+  const uint8_t mode = test_221_mode.load(std::memory_order_relaxed);
+  return mode == ACCESSORY ? 1 : (mode == CONDITIONING ? 2 : 0);
+}
+
+uint8_t TeslaBattery::get_221_commanded_mode() {
+  switch (vehicleState) {
+    case ACCESSORY:
+      return 1;
+    case CONDITIONING:
+      return 2;
+    case GOING_DOWN:
+      return 3;
+    case CAR_OFF:
+      return 4;
+    default:
+      return 0;
   }
 }
 
