@@ -1,5 +1,8 @@
 #include <gtest/gtest.h>
 
+#include <utility>
+#include <vector>
+
 #include "../../Software/src/battery/TESLA-LEGACY-BATTERY.h"
 #include "../../Software/src/datalayer/datalayer.h"
 
@@ -77,4 +80,22 @@ TEST(TeslaLegacySeriesLimits, Pack83SNotMultipleOfFour) {
   EXPECT_EQ(datalayer.battery.info.number_of_cells, 83);
   EXPECT_EQ(datalayer.battery.info.min_design_voltage_dV, 2656);  // 83 x 3.200 V
   EXPECT_EQ(datalayer.battery.info.max_design_voltage_dV, 3486);  // 83 x 4.200 V
+}
+
+TEST(TeslaLegacySeriesLimits, ModuleGroupingFromCanFrames) {
+  using Sizes = std::vector<uint8_t>;
+  auto grouping = []() {
+    const ModuleGrouping& g = datalayer.battery.info.module_grouping;
+    return Sizes(g.bricks_in_module, g.bricks_in_module + g.module_count);
+  };
+  for (auto [bricks, sizes] :
+       std::vector<std::pair<uint16_t, Sizes>>{{96, Sizes(16, 6)}, {84, Sizes(14, 6)}, {4, {}}, {83, {}}, {95, {}}}) {
+    SCOPED_TRACE(bricks);
+    TeslaLegacyBattery pack;
+    pack.setup();
+    EXPECT_EQ(grouping(), Sizes());
+    feed_pack(pack, bricks);
+    EXPECT_EQ(datalayer.battery.info.number_of_cells, bricks);
+    EXPECT_EQ(grouping(), sizes);
+  }
 }
