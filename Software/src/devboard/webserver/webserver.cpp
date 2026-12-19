@@ -2086,7 +2086,13 @@ static bool render_live(CheckedHtml& content) {
     content += "<h4>System status: ";
     switch (datalayer.system.status.system_status) {
       case ACTIVE:
-        content += String("OK");
+        if (get_emulator_status() == EMULATOR_STATUS::STATUS_WARNING) {
+          // The battery card is yellow while a warning is active, so say so and link to the events
+          content += String("OK (Warning) ");
+          content += "<button onclick='Events()'>Inspect reason</button> ";
+        } else {
+          content += String("OK");
+        }
         break;
       case UPDATING:
         content += String("UPDATING");
