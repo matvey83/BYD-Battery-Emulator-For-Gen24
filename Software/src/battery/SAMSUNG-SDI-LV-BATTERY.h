@@ -27,6 +27,7 @@ class SamsungSdiLVBattery : public CanBattery {
   uint16_t charge_current_limit = 0;
   uint16_t discharge_current_limit = 0;
   uint16_t battery_discharge_voltage = 0;
+  bool limits_received = false;
   uint8_t alarms_frame0 = 0;
   uint8_t alarms_frame1 = 0;
   uint8_t protection_frame2 = 0;
