@@ -592,6 +592,7 @@ void core_loop(void*) {
       monitor_equipment_stop_button();
       led_exe();
       handle_contactors();  // Take care of startup precharge/contactor closing
+      handle_safety_heartbeat();
       if (precharge_control_enabled) {
         handle_precharge_control(currentMillis);  //Drive the hia4v1 via PWM
       }
@@ -784,6 +785,11 @@ void setup() {
     }
 
     setup_shunt();
+
+    // After the battery, inverter, charger and shunt setups, so a pin another function already claimed
+    // (e.g. GPIO16 is also CHAdeMO pin 2) is reported as a conflict and the heartbeat stays off, instead
+    // of the heartbeat taking the pin first and breaking that function.
+    init_safety_heartbeat();
 
     // Init CAN only after any CAN receivers have had a chance to register.
     init_CAN();
