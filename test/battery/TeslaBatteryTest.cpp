@@ -1585,6 +1585,37 @@ TEST_F(TeslaBatteryTest, OpenContactorsReportTheStackVoltage) {
   EXPECT_EQ(EventState(EVENT_BATTERY_FUSE), EVENT_STATE_ACTIVE);
 }
 
+// OPEN (1) and CLOSING (3) publish the brick sum; every other 0x212 state keeps the 0x132 DC link.
+// The fuse check reads the raw 0x132 DC link in every state except OPEN.
+TEST_F(TeslaBatteryTest, ContactorStateSelectsReportedAndFuseVoltage) {
+  for (int i = 0; i < 96; i++) {
+    datalayer.battery.status.cell_voltages_mV[i] = 4051;
+  }
+  datalayer.battery.info.number_of_cells = 96;
+  pack_->handle_incoming_can_frame(HvBus(500, 0));  // 5.0 V (50 dV), inside the fuse window
+
+  struct {
+    uint8_t state;
+    uint16_t voltage_dV;
+    uint8_t fuse_state;
+  } cases[] = {
+      {0, 50, EVENT_STATE_ACTIVE},      // SNA
+      {1, 3888, EVENT_STATE_INACTIVE},  // OPEN
+      {2, 50, EVENT_STATE_ACTIVE},      // OPENING
+      {3, 3888, EVENT_STATE_ACTIVE},    // CLOSING (precharge)
+      {4, 50, EVENT_STATE_ACTIVE},      // CLOSED
+      {5, 50, EVENT_STATE_ACTIVE},      // WELDED
+      {6, 50, EVENT_STATE_ACTIVE},      // BLOCKED
+  };
+  for (const auto& c : cases) {
+    reset_all_events();
+    pack_->handle_incoming_can_frame(BmsStatus(c.state));
+    pack_->update_values();
+    EXPECT_EQ(datalayer.battery.status.voltage_dV, c.voltage_dV) << "state " << int(c.state);
+    EXPECT_EQ(EventState(EVENT_BATTERY_FUSE), c.fuse_state) << "state " << int(c.state);
+  }
+}
+
 // String tables are indexed by raw CAN values; past the end must read "UNKNOWN", not off the table.
 TEST_F(TeslaBatteryTest, HtmlStringLookupsStayInsideTheTable) {
   EXPECT_STREQ(getContactorText(5), "CLOSED");

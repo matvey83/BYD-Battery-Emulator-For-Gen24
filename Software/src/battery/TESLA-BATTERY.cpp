@@ -500,9 +500,11 @@ void TeslaBattery::
   // With the contactors OPEN, 0x132 (battery_volts) is the DC link on the far side of the contactors
   // and sags to a few volts, so publish the brick sum instead: it is the real pack voltage.
   // Falls back to 0x132 if any brick is still 0 or there are no cells.
-  datalayer_battery->status.voltage_dV =
-      tesla_reported_voltage_dV(battery_contactor == ContactorOpen, battery_volts,
-                                datalayer_battery->status.cell_voltages_mV, datalayer_battery->info.number_of_cells);
+  // Same during precharge (CLOSING): the DC link ramps up from 0. Only OPEN and CLOSING use the brick sum;
+  // the other states (SNA, OPENING, CLOSED, WELDED, BLOCKED) use 0x132.
+  datalayer_battery->status.voltage_dV = tesla_reported_voltage_dV(
+      battery_contactor == ContactorOpen || battery_contactor == ContactorClosing, battery_volts,
+      datalayer_battery->status.cell_voltages_mV, datalayer_battery->info.number_of_cells);
 
   datalayer_battery->status.current_dA = battery_amps;  //13.0A
 
@@ -558,9 +560,10 @@ void TeslaBattery::
   }
   // Voltage between 0.5-5.0V: Tesla's internal pyrotechnic fuse (fired in a crash or severe fault,
   // often blown on salvage packs) leaves only a few volts on the HV output with closed contactors.
-  // 0 dV means no reading yet. While open, voltage_dV is the brick sum (see above), so this only
-  // judges the DC link when the contactors are not open.
-  if (datalayer_battery->status.voltage_dV >= 5 && datalayer_battery->status.voltage_dV <= 50) {
+  // 0 dV means no reading yet. Judge the raw 0x132 DC link except while OPEN, where voltage_dV is the brick sum.
+  const uint16_t fuse_voltage_dV =
+      battery_contactor == ContactorOpen ? datalayer_battery->status.voltage_dV : battery_volts;
+  if (fuse_voltage_dV >= 5 && fuse_voltage_dV <= 50) {
     set_event(EVENT_BATTERY_FUSE, 0, battery_index);
   } else {
     clear_event(EVENT_BATTERY_FUSE, battery_index);
