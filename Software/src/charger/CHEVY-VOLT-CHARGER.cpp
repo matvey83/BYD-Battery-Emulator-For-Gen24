@@ -86,7 +86,7 @@ void ChevyVoltCharger::transmit_can(unsigned long currentMillis) {
   if (currentMillis - previousMillis30ms >= INTERVAL_30_MS) {
     previousMillis30ms = currentMillis;
 
-    if (datalayer.charger.charger_HV_enabled) {
+    if (datalayer.charger.charger_HV_enabled && charging_allowed()) {
       charger_mode += MODE_HV;
 
       /* disable HV if end amperage reached
