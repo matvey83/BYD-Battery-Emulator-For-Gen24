@@ -1,5 +1,6 @@
 #ifndef SMALL_FLASH_DEVICE  // Chargers are left out of the small flash devices
 #include "NISSAN-LEAF-CHARGER.h"
+#include <algorithm>
 #include "../communication/can/comm_can.h"
 #include "../datalayer/battery_aggregate.h"
 #include "../datalayer/datalayer.h"
@@ -53,8 +54,9 @@ void NissanLeafCharger::map_can_frame_to_variable(CAN_frame rx_frame) {
       datalayer.charger.charger_aux12V_enabled = true;  //Not possible to turn off 12V charging on LEAF PDM
       // Startout with default values, so that charging can begin right when user plugs in cable
       datalayer.charger.charger_HV_enabled = true;
-      datalayer.charger.charger_setpoint_HV_IDC = 16;   // Ampere
-      datalayer.charger.charger_setpoint_HV_VDC = 400;  // Target voltage
+      datalayer.charger.charger_setpoint_HV_IDC = 16;  // Ampere
+      // Target voltage, never above the pack's own maximum
+      datalayer.charger.charger_setpoint_HV_VDC = std::min(400, datalayer.battery.info.max_design_voltage_dV / 10);
       break;
     case 0x390:
       datalayer.charger.CAN_charger_still_alive = CAN_STILL_ALIVE;  // Let system know charger is sending CAN
