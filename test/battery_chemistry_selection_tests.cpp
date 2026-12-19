@@ -76,3 +76,21 @@ TEST_F(ChemistrySetupTest, BatteryBoxPremiumDeclaresLfpItself) {
 
   EXPECT_EQ(datalayer.battery.info.chemistry, battery_chemistry_enum::LFP);
 }
+
+// The Manual LFP balancing card follows the saved battery type and Tesla chassis, so it shows before
+// the reboot that applies a change, and stays hidden for an S/X chassis, where it is never applied
+TEST(ManualBalancingCardTests, OnlyTeslaWithModel3OrYChassisShowsTheCard) {
+  struct {
+    BatteryType type;
+    uint16_t chassis;
+    bool shown;
+  } cases[] = {
+      {BatteryType::TeslaModel3Y, 0, false}, {BatteryType::TeslaModel3Y, 2, true}, {BatteryType::TeslaModel3Y, 3, true},
+      {BatteryType::TeslaModelSX, 1, false}, {BatteryType::TeslaModelSX, 2, true}, {BatteryType::TeslaModelSX, 3, true},
+      {BatteryType::TeslaLegacy, 2, false},  {BatteryType::NissanLeaf, 2, false},
+  };
+  for (auto c : cases) {
+    EXPECT_EQ(battery_supports_manual_balancing(c.type, c.chassis), c.shown)
+        << static_cast<int>(c.type) << " chassis " << c.chassis;
+  }
+}

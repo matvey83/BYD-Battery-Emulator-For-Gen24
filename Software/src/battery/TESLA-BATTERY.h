@@ -63,8 +63,6 @@ class TeslaBattery : public CanBattery {
 
   bool supports_charged_energy() { return true; }
 
-  bool supports_manual_balancing() { return true; }
-
   BatteryHtmlRenderer& get_status_renderer() { return renderer; }
 
   // Beginning of life energy (SOH estimate reference): 0x392 mux 1 (new fw) wins over 0x292 (legacy fw, reads 0 or 0.1
