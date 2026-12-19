@@ -159,7 +159,7 @@ const char panel[] =
 // next to invisible on the two pixel wide bars of a phone.
 const char page_script[] = R"html(<script>
 const g=i=>document.getElementById(i),G=g('graph'),V=g('val'),C=g('cells'),T=g('volt'),Y=g('lgd'),P=G.parentNode;
-let d=[],b=[],B=[],p=-1,t,M,E=0;
+let d=[],b=[],B=[],p=-1,t,M,E=0,sLo=0,sHi=0;
 const GAP=6,PAD=4;
 const modulesRow=m=>m?'<br>Modules: '+m.length:'',
 moduleGroups=(n,m)=>{if(!m||m.length<2||m.reduce((a,x)=>a+x)!=n)return null;const g=[];let i=0;for(let k=0;k<m.length;k++){g.push({i0:i,i1:i+m[k],size:m[k],label:'M'+(k+1)});i+=m[k]}return g},
@@ -179,7 +179,10 @@ if(!c.length){p=-1;V.textContent='Value: ...';T.textContent=j.n?j.n+' cells conf
 // E = bars laid out. The count is known up front, or the usual 96 until the pack reports it, so the bars keep their width as cells arrive.
 E=Math.max(j.n||96,d.length);
 // While cells are missing or the count is unknown they were read up to a minute apart, so the BMS's own min and max (l, h) give Min/Max, Delta and the scale.
-const cn=Math.min(...c),cx=Math.max(...c),done=c.length==E,u=(!done||!j.n)&&j.l&&j.h>=j.l,mn=u?j.l:cn,mx=u?j.h:cx,lo=mn-20,sc=180/(mx-mn+40),fm=d.indexOf(cn),fx=d.indexOf(cx),groups=moduleGroups(E,M);
+const cn=Math.min(...c),cx=Math.max(...c),done=c.length==E,u=(!done||!j.n)&&j.l&&j.h>=j.l,mn=u?j.l:cn,mx=u?j.h:cx,fm=d.indexOf(cn),fx=d.indexOf(cx),groups=moduleGroups(E,M);
+// The bar scale only widens while loading: the BMS max falls back as stale cells are read again, which would otherwise rescale every bar.
+if(u){sLo=sLo?Math.min(sLo,mn,cn):Math.min(mn,cn);sHi=sHi?Math.max(sHi,mx,cx):Math.max(mx,cx)}else{sLo=mn;sHi=mx}
+const lo=sLo-20,sc=180/(sHi-sLo+40);
 T.innerHTML='Min/Max: '+mn+'/'+mx+' mV<br>Delta: '+(mx-mn)+' mV'+(j.a?' (balancing now!)':'')+modulesRow(groups)+(!done?'<br>'+c.length+(j.n?' of '+j.n:'')+' cells read so far':j.n||groups?'':'<br>'+c.length+' cells read, waiting for the pack to report its cell count');
 const addBar=(parent,i)=>{
 const mV=d[i],e=document.createElement('div'),r=document.createElement('div');
