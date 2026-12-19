@@ -1893,13 +1893,43 @@ static Battery* tesla_221_test_pack() {
   return nullptr;
 }
 
-static const char* tesla_221_mode_name(uint8_t mode) {
-  static const char* names[] = {"DRIVE", "ACCESSORY", "CONDITIONING", "GOING_DOWN", "OFF"};
-  return mode < 5 ? names[mode] : "UNKNOWN";
-}
-
 static const char* tesla_name(const char* const* names, size_t count, uint8_t value) {
   return value < count ? names[value] : "UNKNOWN";
+}
+
+// UI wording for the 0x221 mode test card: "UP_FOR_DC_CHARGE" -> "Up for DC charge". Display only;
+// the enum name tables used elsewhere are not changed.
+static String tesla_ui_label(const char* name) {
+  String out;
+  bool word_start = true;
+  for (; *name; name++) {
+    if (*name == '_') {
+      out += ' ';
+      word_start = true;
+      continue;
+    }
+    char c = *name;
+    if (!word_start || out.length() > 0) {
+      c = (char)tolower((unsigned char)c);
+    }
+    out += c;
+    word_start = false;
+  }
+  // Acronyms stay upper case
+  out.replace(" dc ", " DC ");
+  if (out.startsWith("dc ")) {
+    out = "DC " + out.substring(3);
+  }
+  if (out.startsWith("bms ")) {
+    out = "BMS " + out.substring(4);
+  }
+  if (out == "sna") {
+    out = "SNA";
+  }
+  if (out == "feim") {
+    out = "FEIM";
+  }
+  return out;
 }
 
 static bool render_live(CheckedHtml& content) {
@@ -1920,13 +1950,13 @@ static bool render_live(CheckedHtml& content) {
       static const char* bms_states[] = {"STANDBY", "DRIVE", "SUPPORT", "CHARGE", "FEIM",    "CLEAR_FAULT",
                                          "FAULT",   "WELD",  "TEST",    "SNA",    "BMS_DIAG"};
       static const char* contactor_states[] = {"SNA", "OPEN", "OPENING", "CLOSING", "CLOSED", "WELDED", "BLOCKED"};
-      char t221_state[200];
+      char t221_state[240];
       snprintf(t221_state, sizeof(t221_state),
-               "<i id='T221' hidden data-s='%u' data-c='%s' data-h='%s' data-m='%s' data-k='%s'></i>",
-               t221->get_221_test_mode(), tesla_221_mode_name(t221->get_221_commanded_mode()),
-               tesla_name(hv_states, 7, t221->get_tesla_bms_hv_state()),
-               tesla_name(bms_states, 11, t221->get_tesla_bms_state()),
-               tesla_name(contactor_states, 7, t221->get_tesla_bms_contactor_state()));
+               "<i id='T221' hidden data-s='%u' data-c='%u' data-h='%s' data-m='%s' data-k='%s'></i>",
+               t221->get_221_test_mode(), t221->get_221_commanded_mode(),
+               tesla_ui_label(tesla_name(hv_states, 7, t221->get_tesla_bms_hv_state())).c_str(),
+               tesla_ui_label(tesla_name(bms_states, 11, t221->get_tesla_bms_state())).c_str(),
+               tesla_ui_label(tesla_name(contactor_states, 7, t221->get_tesla_bms_contactor_state())).c_str());
       content += t221_state;
     }
 
@@ -2396,7 +2426,13 @@ fetch('https://api.github.com/repos/dalathegreat/Battery-Emulator/releases/lates
    page does without COMMON_JAVASCRIPT: its reboot() would navigate away after a fixed delay. */
 static const char main_page_end[] =
     R"html(<br/><button id='E0' hidden style="background:red;color:white;cursor:pointer;" onclick="if(confirm('This action will attempt to open contactors on the battery. Are you sure?')) { estop(true); }">Open Contactors</button><button id='E1' hidden style="background:green;color:white;cursor:pointer;" onclick="if(confirm('This action will attempt to close contactors and enable power transfer. Are you sure?')) { estop(false); }">Close Contactors</button><br/>
-<span id='T221box' hidden>0x221 mode test: <button id='T221B0' style="cursor:pointer;" onclick="send('/tesla221Mode?value=0')">Drive</button><button id='T221B1' style="cursor:pointer;" onclick="send('/tesla221Mode?value=1')">Accessory</button><button id='T221B2' style="cursor:pointer;" onclick="send('/tesla221Mode?value=2')">Conditioning</button> <span id='T221st'></span></span><br id='T221br' hidden/>
+<div id='T221box' hidden style="background-color:#333;padding:10px;margin-bottom:10px;border-radius:50px;text-align:center"><h4>Tesla Mode (0x221)</h4>
+<div style="display:flex;flex-wrap:nowrap;justify-content:center;gap:6px"><button id='T221B0' style="padding:8px 10px;margin:0;font-size:14px;white-space:nowrap" onclick="send('/tesla221Mode?value=0')">Drive</button><button id='T221B1' style="padding:8px 10px;margin:0;font-size:14px;white-space:nowrap" onclick="send('/tesla221Mode?value=1')">Accessory</button><button id='T221B2' style="padding:8px 10px;margin:0;font-size:14px;white-space:nowrap" onclick="send('/tesla221Mode?value=2')">Conditioning</button></div>
+<h4 id='T221st' hidden style="color:#bbb;font-weight:normal;font-size:.9em"></h4>
+<h4 style="color:#aaa;font-weight:normal;font-size:.85em;margin-bottom:0">Pack reports</h4>
+<h4 style="margin-top:.2em">HV state: <span id='T221hv'></span></h4>
+<h4>BMS state: <span id='T221bms'></span></h4>
+<h4>Contactors: <span id='T221ct'></span></h4></div>
 <script>
 function Events(){location='/events'}
 function g(i){return document.getElementById(i)}
@@ -2408,9 +2444,12 @@ var L=g('live'),N=g('note'),T,B,F=0,R=0,Q=0,M=0,X=0,O=0;
 function clk(){var u=g('utc');if(u)u.textContent=new Date(+new Date+O).toISOString().replace('T',' ').slice(0,19)+' UTC'}
 function state(){var s=g('S'),u=g('utc');if(u){O=u.getAttribute('data-t')*1000-new Date;clk()}if(!s)return'';var p=s.getAttribute('data-p')=='1',e=s.getAttribute('data-e')=='1';
 g('P0').hidden=p;g('P1').hidden=!p;g('E0').hidden=e;g('E1').hidden=!e;return s.getAttribute('data-b')}
-function t221(){var t=g('T221'),x=g('T221box');if(!x)return;x.hidden=!t;g('T221br').hidden=!t;if(!t)return;
-var m=t.getAttribute('data-s');for(var i=0;i<3;i++){var b=g('T221B'+i);b.style.fontWeight=i==m?'bold':'';b.style.outline=i==m?'3px solid #F5CC00':''}
-g('T221st').textContent='0x221: '+t.getAttribute('data-c')+' | HV: '+t.getAttribute('data-h')+' | BMS: '+t.getAttribute('data-m')+' | Contactors: '+t.getAttribute('data-k')}
+function t221(){var t=g('T221'),x=g('T221box');if(!x)return;x.hidden=!t;if(!t)return;
+var m=+t.getAttribute('data-s'),c=+t.getAttribute('data-c'),n=['Drive','Accessory','Conditioning'],st=g('T221st'),msg='';
+for(var i=0;i<3;i++){var b=g('T221B'+i),a=i==m;b.style.backgroundColor=a?'#F5CC00':'';b.style.color=a?'#111':'';b.style.fontWeight=a?'bold':''}
+if(c!=m){msg=c==3?'Shutdown: Going down':c==4?'Shutdown: Off':m<3?'Applying '+n[m]+'\u2026':''}
+st.textContent=msg;st.hidden=!msg;
+g('T221hv').textContent=t.getAttribute('data-h');g('T221bms').textContent=t.getAttribute('data-m');g('T221ct').textContent=t.getAttribute('data-k')}
 function later(ms){clearTimeout(T);T=setTimeout(tick,ms)}
 function tick(){clearTimeout(T);if(document.hidden||X)return;if(Q){Q=2;return}
 if(!window.fetch)return location.reload();
