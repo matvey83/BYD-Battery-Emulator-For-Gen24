@@ -341,6 +341,8 @@ TEST_F(ContactorSequenceTest, ShowsTheContactorsClosingAgainAfterABmsResetAsAfte
   const unsigned long on = kBootMs + 30000;
   tick_at(on);
   ASSERT_EQ(datalayer.system.status.bms_reset_status, BMS_RESET_POWERING_ON);
+  datalayer.battery.status.CAN_battery_still_alive = CAN_STILL_ALIVE;  // Both BMSes are back on the bus
+  datalayer.battery2.status.CAN_battery_still_alive = CAN_STILL_ALIVE;
   pack2->may_close = false;
   const unsigned long ladder = on + 9900;
   tick_at(ladder - 10);
@@ -406,6 +408,7 @@ TEST_F(ContactorSequenceTest, LeavesOtherBatteriesAsTheyWereAcrossABmsReset) {
 
   const unsigned long on = kBootMs + 30000;
   tick_at(on);
+  datalayer.battery.status.CAN_battery_still_alive = CAN_STILL_ALIVE;  // The BMS is back on the bus
   tick_at(on + 3000);
   EXPECT_EQ(datalayer.system.status.bms_reset_status, BMS_RESET_IDLE);
   EXPECT_EQ(reported(), std::make_tuple(true, false, true, false));

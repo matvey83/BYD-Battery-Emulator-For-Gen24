@@ -69,6 +69,13 @@ TEST(BmsResetTests, BmsResetSequenceDirectSuccess) {
   for (int i = 0; i < 10; i++)
     handle_BMSpower();
 
+  // Not heard from yet, so the system stays paused
+  EXPECT_EQ(datalayer.system.status.bms_reset_status, BMS_RESET_POWERING_ON);
+  EXPECT_EQ(emulator_pause_request_ON, true);
+
+  datalayer.battery.status.CAN_battery_still_alive = CAN_STILL_ALIVE;  // A frame from the BMS
+  handle_BMSpower();
+
   // BMS should now be idle again
   EXPECT_EQ(datalayer.system.status.bms_reset_status, BMS_RESET_IDLE);
   EXPECT_EQ(emulator_pause_request_ON, false);
@@ -149,7 +156,8 @@ TEST(BmsResetTests, BmsResetSequenceWaitSuccess) {
   EXPECT_EQ(datalayer.system.status.bms_reset_status, BMS_RESET_POWERING_ON);
   EXPECT_EQ(emulator_pause_request_ON, true);
 
-  set_millis64(37000 + bmsWarmupDuration + 1000);  // Simulate warmup duration passing
+  set_millis64(37000 + bmsWarmupDuration + 1000);                      // Simulate warmup duration passing
+  datalayer.battery.status.CAN_battery_still_alive = CAN_STILL_ALIVE;  // The BMS is back on the bus
 
   for (int i = 0; i < 10; i++)
     handle_BMSpower();
@@ -403,7 +411,7 @@ TEST(BmsResetTests, LongBmsResetHoldsCanAlive) {
     datalayer.battery.status.CAN_battery_still_alive = 1;
     set_millis64(reset_start + interval * 59000);
     handle_BMSpower();
-    EXPECT_EQ(datalayer.battery.status.CAN_battery_still_alive, CAN_STILL_ALIVE)
+    EXPECT_EQ(datalayer.battery.status.CAN_battery_still_alive, CAN_STILL_ALIVE - 1)
         << "not refreshed at interval " << interval;
     EXPECT_EQ(datalayer.system.status.bms_reset_status, BMS_RESET_POWERED_OFF);
   }
@@ -414,11 +422,21 @@ TEST(BmsResetTests, LongBmsResetHoldsCanAlive) {
   set_millis64(reset_start + 600000);
   handle_BMSpower();
   EXPECT_EQ(datalayer.system.status.bms_reset_status, BMS_RESET_POWERING_ON);
-  EXPECT_EQ(datalayer.battery.status.CAN_battery_still_alive, CAN_STILL_ALIVE);
+  EXPECT_EQ(datalayer.battery.status.CAN_battery_still_alive, CAN_STILL_ALIVE - 1);
 
-  set_millis64(reset_start + 600000 + bmsWarmupDuration + 1000);
+  // That window is the last one: a BMS that stays silent is not kept alive any further, and the
+  // system stays paused, so its pre-reset limits never go back out
+  datalayer.battery.status.CAN_battery_still_alive = 1;
+  set_millis64(reset_start + 600000 + 120000);
+  handle_BMSpower();
+  EXPECT_EQ(datalayer.battery.status.CAN_battery_still_alive, 1);
+  EXPECT_EQ(datalayer.system.status.bms_reset_status, BMS_RESET_POWERING_ON);
+  EXPECT_TRUE(emulator_pause_request_ON);
+
+  datalayer.battery.status.CAN_battery_still_alive = CAN_STILL_ALIVE;  // Back on the bus
   handle_BMSpower();
   EXPECT_EQ(datalayer.system.status.bms_reset_status, BMS_RESET_IDLE);
+  EXPECT_FALSE(emulator_pause_request_ON);
 
   datalayer.battery_settings.user_set_bms_reset_duration_ms = 30000;
   teardown_periodic_reset_test();

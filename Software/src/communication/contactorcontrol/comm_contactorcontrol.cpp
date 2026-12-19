@@ -670,16 +670,26 @@ static bool bms_reset_needs_can_keepalive() {
 
 /* Pretends the batteries were just heard from, and restarts the keepalive interval.
    Batteries that are not configured are skipped, since the safety layer does not look at
-   their counters either. */
+   their counters either. One below what a received frame writes, so bms_heard_from() can
+   still tell a real frame from this. */
+#define BMS_RESET_CAN_ALIVE_REFRESH (CAN_STILL_ALIVE - 1)
 static void bms_reset_refresh_can_alive() {
   lastCanKeepaliveTime = currentTime;
-  datalayer.battery.status.CAN_battery_still_alive = CAN_STILL_ALIVE;
+  datalayer.battery.status.CAN_battery_still_alive = BMS_RESET_CAN_ALIVE_REFRESH;
   if (battery2) {
-    datalayer.battery2.status.CAN_battery_still_alive = CAN_STILL_ALIVE;
+    datalayer.battery2.status.CAN_battery_still_alive = BMS_RESET_CAN_ALIVE_REFRESH;
   }
   if (battery3) {
-    datalayer.battery3.status.CAN_battery_still_alive = CAN_STILL_ALIVE;
+    datalayer.battery3.status.CAN_battery_still_alive = BMS_RESET_CAN_ALIVE_REFRESH;
   }
+}
+
+/* Every configured pack has sent a frame within the last second: a frame sets the counter to
+   CAN_STILL_ALIVE, the safety layer takes one off per second. */
+static bool bms_heard_from() {
+  return datalayer.battery.status.CAN_battery_still_alive == CAN_STILL_ALIVE &&
+         (!battery2 || datalayer.battery2.status.CAN_battery_still_alive == CAN_STILL_ALIVE) &&
+         (!battery3 || datalayer.battery3.status.CAN_battery_still_alive == CAN_STILL_ALIVE);
 }
 
 // Called on every pass through the powered-off and powering-on states of a long reset.
@@ -779,11 +789,12 @@ void handle_BMSpower() {
         datalayer.system.status.bms_reset_status = BMS_RESET_POWERING_ON;
       }
     } else if (datalayer.system.status.bms_reset_status == BMS_RESET_POWERING_ON) {
-      bms_reset_can_keepalive_tick();
+      /* No keepalive from here on: power-on gave the BMS one full window to come back, and if it
+         doesn't, battery CAN loss has to be raised as usual. */
 
-      // Wait for BMS to start up before unpausing, and for the contactors it was shown open to be shown
-      // closed again, see update_reported_relays()
-      if (currentTime - bmsPowerOnTime >= bmsWarmupDuration && !replaying_ladder()) {
+      // Wait for BMS to start up and be heard from before unpausing, and for the contactors it was shown
+      // open to be shown closed again, see update_reported_relays()
+      if (currentTime - bmsPowerOnTime >= bmsWarmupDuration && bms_heard_from() && !replaying_ladder()) {
         // Unpause the battery
         setBatteryPause(false, false, EquipmentStop::UNCHANGED, false);
 
