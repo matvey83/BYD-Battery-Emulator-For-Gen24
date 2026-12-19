@@ -3269,10 +3269,10 @@ void TeslaBattery::update_221_auto_mode() {
   const bool shutdown =
       !((datalayer.system.status.inverter_allows_contactor_closing == true) &&
         (datalayer.system.status.system_status != FAULT) && (!datalayer.system.info.equipment_stop_active));
-  const uint8_t setting = tesla_221_auto_mode.load(std::memory_order_relaxed);
-
-  // Setting changed (web task): read the sequence first, then the value.
+  // Setting changed (web task): acquire-load the sequence first, then read the value, pairing with the setter
+  // that stores the value before its release increment of the sequence.
   const uint32_t setting_seq = tesla_221_auto_mode_seq.load(std::memory_order_acquire);
+  const uint8_t setting = tesla_221_auto_mode.load(std::memory_order_relaxed);
   if (setting_seq != seen_auto_221_setting_seq) {
     seen_auto_221_setting_seq = setting_seq;
     manual_drive_override = false;
@@ -3302,6 +3302,18 @@ void TeslaBattery::update_221_auto_mode() {
 
   if (soc < AUTO_221_RELEASE_SOC) {
     manual_drive_override = false;
+  }
+
+  // Shutdown (equipment stop, FAULT or inverter blocking contactor closing): drop an automatic Accessory or
+  // Conditioning so the pack comes back in Drive and needs a fresh 60 s dwell before switching again.
+  if (shutdown) {
+    if (auto_221_active) {
+      test_221_mode.store(CAR_DRIVE, std::memory_order_relaxed);
+      auto_221_active = false;
+    }
+    auto_221_full_timing = false;
+    auto_221_discharge_timing = false;
+    return;
   }
 
   if (auto_221_active) {
