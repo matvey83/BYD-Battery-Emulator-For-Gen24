@@ -32,9 +32,10 @@ void SamsungSdiLVBattery::update_values() {
 
   datalayer.battery.status.current_dA = system_current * 10;
 
-  datalayer.battery.status.max_charge_power_W = system_voltage * charge_current_limit;
+  // system_voltage is in 0.01 V, the current limits in A
+  datalayer.battery.status.max_charge_power_W = (uint32_t)system_voltage * charge_current_limit / 100;
 
-  datalayer.battery.status.max_discharge_power_W = system_voltage * discharge_current_limit;
+  datalayer.battery.status.max_discharge_power_W = (uint32_t)system_voltage * discharge_current_limit / 100;
 
   datalayer.battery.status.temperature_min_dC = (int16_t)(minimum_cell_temperature * 10);
 
@@ -44,9 +45,10 @@ void SamsungSdiLVBattery::update_values() {
 
   datalayer.battery.status.cell_min_voltage_mV = minimum_cell_voltage;
 
-  datalayer.battery.info.max_design_voltage_dV = battery_charge_voltage;
-
-  datalayer.battery.info.min_design_voltage_dV = battery_discharge_voltage;
+  if (limits_received) {  // Until 0x502 arrives, keep the limits from setup()
+    datalayer.battery.info.max_design_voltage_dV = battery_charge_voltage;
+    datalayer.battery.info.min_design_voltage_dV = battery_discharge_voltage;
+  }
 }
 
 void SamsungSdiLVBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
@@ -65,6 +67,7 @@ void SamsungSdiLVBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
       protection_frame3 = rx_frame.data.u8[3];
       break;
     case 0x502:
+      limits_received = true;
       battery_charge_voltage = ((rx_frame.data.u8[0] << 8) | rx_frame.data.u8[1]);
       charge_current_limit = ((rx_frame.data.u8[2] << 8) | rx_frame.data.u8[3]);
       discharge_current_limit = ((rx_frame.data.u8[4] << 8) | rx_frame.data.u8[5]);
