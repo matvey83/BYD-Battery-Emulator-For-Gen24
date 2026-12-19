@@ -698,7 +698,8 @@ void handle_BMSpower() {
         // There's still current, and we don't want to weld the contactors, so give up.
 
         datalayer.system.status.bms_reset_status = BMS_RESET_IDLE;
-        set_event(EVENT_PERIODIC_BMS_RESET_FAILURE, 0);  // also printing a log entry
+        setBatteryPause(false, false, EquipmentStop::UNCHANGED, false);  // Undo the reset's own pause
+        set_event(EVENT_PERIODIC_BMS_RESET_FAILURE, 0);                  // also printing a log entry
         clear_event(EVENT_PERIODIC_BMS_RESET_FAILURE);
       }
     } else if (datalayer.system.status.bms_reset_status == BMS_RESET_POWERED_OFF) {
@@ -732,6 +733,16 @@ void handle_BMSpower() {
         clear_event(EVENT_PERIODIC_BMS_RESET);
       }
     }
+  }
+}
+
+void yield_bms_power_pin_to_can(gpio_num_t pin) {
+  if ((periodic_bms_reset || remote_bms_reset) && !esp32hal->always_enable_bms_power() &&
+      esp32hal->release_pin(pin, "BMS power")) {
+    periodic_bms_reset = false;
+    remote_bms_reset = false;
+    set_indicator_led(IndicatorLed::BMS_POWER, false);
+    set_event(EVENT_BMS_POWER_PIN_CONFLICT, pin);
   }
 }
 
