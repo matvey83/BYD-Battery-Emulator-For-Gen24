@@ -624,13 +624,12 @@ static void print_cell_bars() {
   if (count > MAX_AMOUNT_CELLS) {
     count = MAX_AMOUNT_CELLS;
   }
-  const bool draw = cell_hold_step(hold, live, datalayer.battery.info.module_grouping,
-                                   datalayer.battery.status.cell_voltages_mV, count, millis());
+  const bool draw = cell_hold_step(hold, live, datalayer.battery.status.cell_voltages_mV, count, millis());
 
   CellBarLayout layout;
   const CellScale scale = cell_voltage_scale(hold.mv, hold.count);
   char header[22];
-  if (!draw || !layout_cell_bars(hold.grouping, hold.mv, hold.count, layout) ||
+  if (!draw || !layout_cell_bars(datalayer.battery.info.module_grouping, hold.mv, hold.count, layout) ||
       !format_cell_header(header, scale.min_mV, scale.max_mV)) {
     write_cell_bars("no cell data", nullptr);
     return;

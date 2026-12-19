@@ -234,11 +234,8 @@ inline void format_health(const HealthInputs& in, HealthRows& rows) {
 static constexpr uint16_t CELL_BAR_PAD_MV = 20;
 static constexpr uint8_t CELL_BAR_PX = 56;
 static constexpr uint8_t CELL_BAR_BRACKET_ROWS = 3;
-static constexpr uint8_t CELL_BAR_GROUPED_PX = CELL_BAR_PX - CELL_BAR_BRACKET_ROWS;
-static constexpr uint8_t CELL_BAR_BASE_Y = 63;
-static constexpr uint8_t CELL_BAR_GROUPED_BASE_Y = CELL_BAR_BASE_Y - CELL_BAR_BRACKET_ROWS;
-static constexpr uint8_t CELL_BAR_TICK_Y = 62;
 static constexpr uint8_t CELL_BAR_LINE_Y = 63;
+static constexpr uint8_t CELL_BAR_TICK_Y = CELL_BAR_LINE_Y - 1;
 static constexpr uint8_t CELL_BAR_DOT_PX = 1;
 static constexpr uint16_t CELL_BAR_MAX_CELLS = 128;
 
@@ -314,7 +311,7 @@ struct CellBarLayout {
 inline bool layout_cell_bars(const ModuleGrouping& grouping, const uint16_t* mv, uint16_t count, CellBarLayout& out) {
   memset(&out, 0, sizeof(out));
   out.bar_max_px = CELL_BAR_PX;
-  out.bar_base_y = CELL_BAR_BASE_Y;
+  out.bar_base_y = CELL_BAR_LINE_Y;
   if (mv == nullptr || count == 0) {
     return false;
   }
@@ -335,8 +332,8 @@ inline bool layout_cell_bars(const ModuleGrouping& grouping, const uint16_t* mv,
   }
   if (gaps != 0) {
     out.brackets = true;
-    out.bar_max_px = CELL_BAR_GROUPED_PX;
-    out.bar_base_y = CELL_BAR_GROUPED_BASE_Y;
+    out.bar_max_px = CELL_BAR_PX - CELL_BAR_BRACKET_ROWS;
+    out.bar_base_y = CELL_BAR_LINE_Y - CELL_BAR_BRACKET_ROWS;
   }
 
   uint16_t x = (uint16_t)((128u - (n + gaps)) / 2u);
@@ -402,13 +399,11 @@ struct CellHold {
   bool known = false;
   uint32_t ms = 0;
   uint16_t count = 0;
-  ModuleGrouping grouping{};
   uint16_t mv[CELL_BAR_MAX_CELLS]{};
 };
 
 // A live sample needs one non-zero cell. After that the same columns stay up for 30 minutes.
-inline bool cell_hold_step(CellHold& hold, bool live, const ModuleGrouping& grouping, const uint16_t* mv,
-                           uint16_t count, uint32_t now_ms) {
+inline bool cell_hold_step(CellHold& hold, bool live, const uint16_t* mv, uint16_t count, uint32_t now_ms) {
   const uint16_t n = count > CELL_BAR_MAX_CELLS ? CELL_BAR_MAX_CELLS : count;
   bool sample = false;
   if (live && mv != nullptr && n > 0) {
@@ -423,7 +418,6 @@ inline bool cell_hold_step(CellHold& hold, bool live, const ModuleGrouping& grou
     hold.known = true;
     hold.ms = now_ms;
     hold.count = n;
-    hold.grouping = count > CELL_BAR_MAX_CELLS ? ModuleGrouping() : grouping;
     memcpy(hold.mv, mv, n * sizeof(uint16_t));
     return true;
   }
@@ -432,7 +426,6 @@ inline bool cell_hold_step(CellHold& hold, bool live, const ModuleGrouping& grou
   }
   hold.known = false;
   hold.count = 0;
-  hold.grouping = ModuleGrouping();
   return false;
 }
 
