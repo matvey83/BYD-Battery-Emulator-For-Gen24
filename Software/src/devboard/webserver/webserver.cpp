@@ -2452,7 +2452,7 @@ var m=+t.getAttribute('data-s'),c=+t.getAttribute('data-c'),d=t.getAttribute('da
 for(var i=0;i<3;i++){var b=g('T221B'+i),a=i==m&&c!=m&&!(c==3||c==4||(d&&c==1))&&m<3;b.style.backgroundColor=a?'#F5CC00':'';b.style.color=a?'#111':'';b.style.fontWeight=a?'bold':''}
 if(c!=m){msg=c==3?'Shutdown: Going down':c==4?'Shutdown: Off':d&&c==1?'Shutdown: Accessory':m<3?'Applying '+n[m]+'\u2026':''}
 st.textContent=msg;st.hidden=!msg;
-g('T221hv').textContent=t.getAttribute('data-h');var bm=t.getAttribute('data-m');g('T221bms').textContent=bm=='Support'?'Support (Accessory or Conditioning)':bm;g('T221ct').textContent=t.getAttribute('data-k')}
+g('T221hv').textContent=t.getAttribute('data-h');var bm=t.getAttribute('data-m');g('T221bms').textContent=bm=='Support'?'Support (Accessory or Conditioning)':bm=='FEIM'?'FEIM (periodic isolation check)':bm;g('T221ct').textContent=t.getAttribute('data-k')}
 function later(ms){clearTimeout(T);T=setTimeout(tick,ms)}
 function tick(){clearTimeout(T);if(document.hidden||X)return;if(Q){Q=2;return}
 if(!window.fetch)return location.reload();
