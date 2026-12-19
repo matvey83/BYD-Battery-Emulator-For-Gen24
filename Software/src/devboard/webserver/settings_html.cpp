@@ -2919,8 +2919,6 @@ String qnhck_zero_text(uint16_t zero_mV) {
 
     </div>
 
-    <!--if (battery && battery->supports_manual_balancing()) {-->
-      
     <div style='background-color: #303E47; padding: 10px; margin-bottom: 10px;border-radius: 50px' class="%MANUAL_BAL_CLASS% needs-hw">
 
           <h4>Manual LFP balancing: <span id='TSL_BAL_ACT'><span class="%MANUAL_BALANCING_CLASS%">%MANUAL_BALANCING%</span>
