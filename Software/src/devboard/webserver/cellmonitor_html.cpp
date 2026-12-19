@@ -42,7 +42,11 @@ void append_uint(String& out, unsigned value, const char* suffix) {
    not read yet are left out of both), n = cells configured, a = the pack reports balancing active,
    p = the pack reports balancing pending. A BMS can flag cells for balancing long before it
    actually bleeds them; while the aggregate status reports that waiting state, the page labels the
-   flagged bars as pending instead. The same text goes into the page and answers its polls. */
+   flagged bars as pending instead. i = balancing inferred from a long rest (see BalancingInference),
+   only for batteries that run the detector: phase, seconds in it, verdict, inconclusive reason,
+   verdict is from the rest going on now (1/0), seconds measured, spread at start and end (mV),
+   change of the high cells and of the median (0.1 mV), and the three fastest falling cells, and the highest cell voltage detection needs (mV).
+   The same text goes into the page and answers its polls. */
 void append_cell_json(String& out, const DATALAYER_BATTERY_TYPE& pack) {
   const uint8_t cells = pack.info.number_of_cells;
   const char* separator = "";
@@ -69,7 +73,17 @@ void append_cell_json(String& out, const DATALAYER_BATTERY_TYPE& pack) {
   append_uint(out, cells, ",\"a\":");
   out += (pack.status.balancing_status == BALANCING_STATUS_ACTIVE) ? "1" : "0";
   out += ",\"p\":";
-  out += (pack.status.balancing_status == BALANCING_STATUS_BLOCKED) ? "1}" : "0}";
+  out += (pack.status.balancing_status == BALANCING_STATUS_BLOCKED) ? "1" : "0";
+  const BalancingInference& r = pack.status.balancing_inference;
+  if (r.phase != BalancingRestPhase::Unavailable) {
+    char buffer[120];
+    snprintf(buffer, sizeof(buffer), ",\"i\":[%u,%lu,%u,%u,%u,%lu,%u,%u,%d,%d,%u,%u,%u,%u]", (unsigned)r.phase,
+             (unsigned long)r.phase_s, (unsigned)r.verdict, (unsigned)r.reason, r.verdict_current ? 1u : 0u,
+             (unsigned long)r.window_s, r.spread_start_mV, r.spread_end_mV, r.high_dV_dmV, r.median_dV_dmV,
+             r.fastest[0], r.fastest[1], r.fastest[2], r.min_max_cell_mV);
+    out += buffer;
+  }
+  out += "}";
 }
 
 // Page chrome. The More Battery Info link carries location.search along, so the pack selected here
@@ -83,6 +97,7 @@ const char page_head[] = INDEX_HTML_SUBPAGE_STYLE
 .row{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px;margin:10px 0}
 #val,.lgd{font-weight:700}
 .lgd{padding:2px 8px;border:1px solid transparent;border-radius:4px}
+#bal{margin:-4px 0 10px;font-size:.9em;color:#ccc}
 </style>)html" INDEX_HTML_NAV_START
     R"html(<button onclick="location.href='/advanced'+location.search">More Battery Info</button>)html" INDEX_HTML_NAV_END
     R"html(
@@ -94,13 +109,15 @@ const char page_head[] = INDEX_HTML_SUBPAGE_STYLE
 // rewrap a row it shared with the badges, bouncing the table up and down on a phone. The legend
 // badges keep their right aligned row under the graph and wrap only on a screen too narrow for them.
 // The middle badge is filled in by the script: balancing or pending bars, or a pack that reports
-// balancing without per cell flags.
+// balancing without per cell flags. On a battery that reports none and runs the rest detector
+// (Tesla), the badge shows the detector's verdict instead and the line under the legend the numbers
+// behind it; that line stays hidden on the others.
 const char panel[] =
     "<div class='battery-panel'><div id='volt'></div><div id='val'>Value: ...</div><div id='graph'></div>"
     "<div class='row'><span class='lgd' style='background:blue'>Idle</span>"
     "<span id='lgd' class='lgd' style='color:#000' hidden></span>"
     // Outlined rather than filled, the way a min/max bar is marked in the graph.
-    "<span class='lgd' style='border-color:red'>Min/Max</span></div>"
+    "<span class='lgd' style='border-color:red'>Min/Max</span></div><div id='bal' hidden></div>"
     "<div id='cells' class='container'></div></div>";
 
 // U = where to poll, J = the data at the time the page was sent (see append_cell_json).
@@ -124,18 +141,29 @@ const char panel[] =
 // selected bar turns white whatever its colour: the lighter cyan a balancing bar used to get was
 // next to invisible on the two pixel wide bars of a phone.
 const char page_script[] = R"html(<script>
-const g=i=>document.getElementById(i),G=g('graph'),V=g('val'),C=g('cells'),T=g('volt'),Y=g('lgd'),P=G.parentNode;
+const g=i=>document.getElementById(i),G=g('graph'),V=g('val'),C=g('cells'),T=g('volt'),Y=g('lgd'),B=g('bal'),P=G.parentNode;
 let d=[],b=[],p=-1,t;
 const H=(j,o,z=b[j])=>{G.children[j].style.background=o?'#fff':z?'#0ff':'blue';C.children[j].style.background=o?z?'#066':'blue':''},
 S=i=>{if(p in d)H(p,0);H(p=i,1);V.textContent='Cell '+(i+1)+': '+d[i]+' mV'+(b[i]?' (balancing)':'')},
+h=s=>(s/3600).toFixed(1)+' h',
+R=([ph,ps,v,r,c,w,s0,s1,dh,dm,f0,f1,f2,mv])=>{
+const L=['','Balancing','Not balancing','Balancing: inconclusive'],O=['#555','#0ff','#999','#f90'],
+x=['',' The rest ended after '+h(w)+', 2 h are needed.',' The cells were within 5 mV, too close to tell.'][r]||'',
+n=v&&('From a '+h(w)+' rest: spread '+s0+' to '+s1+' mV, high cells '+(dh/(w||1)*360).toFixed(1)+' mV/h against the median '
++(dm/(w||1)*360).toFixed(1)+' mV/h.'+(f0?' Fastest: cells '+[f0,f1,f2].filter(x=>x).join(', ')+'.':'')+x),
+q=v?' Last rest ('+h(w)+'): '+L[v].replace('Balancing: ','').toLowerCase()+'.':'';
+return c?[L[v],O[v],n]:ph==4?['Balancing: waiting',O[0],'Balancing detection needs max cell \u2265 '+(mv/1000).toFixed(2)+' V'+(mv==3350?' (LFP)':'')+q]:ph==2?['Balancing: calculating',O[0],'At rest '+(ps/60|0)+' min. Measuring starts at 45 min and takes 2 h.'+q]
+:ph==3?['Balancing: calculating',O[0],'Measuring '+h(ps)+' of 2.0 h.'+q]
+:v?[L[v],O[v],'Current is above 2 A now. '+n]:['Balancing: waiting',O[0],'Checks once the current stays under 2 A.']},
 draw=j=>{
 d=j.d;b=j.b;G.textContent=C.textContent='';
-const k=b.some(x=>x);
-Y.textContent=k?(j.p?'Pending':'Balancing'):j.a?'Balancing is active now!':'';
-Y.style.background=k?'#0ff':'#f90';Y.hidden=!Y.textContent;
+const k=b.some(x=>x),I=!k&&j.i&&R(j.i);
+Y.textContent=k?(j.p?'Pending':'Balancing'):I?I[0]:j.a?'Balancing is active now!':'';
+Y.style.background=k?'#0ff':I?I[1]:'#f90';Y.style.color=I&&I[1]=='#555'?'#fff':'#000';Y.hidden=!Y.textContent;
+B.hidden=!I;B.textContent=I?I[2]:'';
 if(!d.length){p=-1;V.textContent='Value: ...';T.textContent=j.n?j.n+' cells configured, but cellvoltages not yet read':'Amount of cells unknown. Cellvoltages not yet read';return}
 const mn=Math.min(...d),mx=Math.max(...d),lo=mn-20,sc=180/(mx-mn+40);
-T.innerHTML='Min/Max: '+mn+'/'+mx+' mV<br>Delta: '+(mx-mn)+' mV'+(j.a?' (balancing now!)':'');
+T.innerHTML='Min/Max: '+mn+'/'+mx+' mV<br>Delta: '+(mx-mn)+' mV'+(j.a&&!j.i?' (balancing now!)':'');
 d.forEach((mV,i)=>{
 const e=document.createElement('div'),r=document.createElement('div');
 e.className='cell';
