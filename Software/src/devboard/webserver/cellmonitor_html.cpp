@@ -96,8 +96,8 @@ const char page_head[] = INDEX_HTML_SUBPAGE_STYLE
 .modbars{display:flex;align-items:flex-end;height:200px;width:100%}
 #graph.grouped .bar{flex:1 1 0;min-width:2px;box-sizing:border-box}
 .bracket{margin-top:4px;height:8px;border:2px solid #8ecae6;border-top:none;border-radius:0 0 2px 2px;box-sizing:border-box}
-.mlbl{text-align:center;font-size:12px;font-size:clamp(9px,2.2cqi,12px);font-weight:700;color:#8ecae6;line-height:15px;margin:2px 0 0;white-space:nowrap;overflow:hidden}
-.mdelta{display:block;font-size:10px;font-size:clamp(8px,1.8cqi,10px);font-weight:700;color:#c5c5c5;line-height:13px;margin:0 0 2px;white-space:nowrap;overflow:hidden}
+.mlbl{text-align:center;font-size:clamp(9px,2.2cqi,12px);font-weight:700;color:#8ecae6;line-height:15px;margin:2px 0 0;white-space:nowrap;overflow:hidden}
+.mdelta{display:block;font-size:clamp(8px,1.8cqi,10px);font-weight:700;color:#c5c5c5;line-height:13px;margin:0 0 2px;white-space:nowrap;overflow:hidden}
 .mod.yellow .mlbl,.mod.yellow .mdelta{color:#e8c547}
 .mod.red .mlbl,.mod.red .mdelta{color:#ff7a7a}
 .mod.yellow .bracket{border-color:#c4a63a}
