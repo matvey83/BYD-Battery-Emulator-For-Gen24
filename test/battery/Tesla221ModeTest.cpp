@@ -573,6 +573,33 @@ TEST_F(Tesla221AutoFullTest, ShutdownSuppressesAutoSwitch) {
   datalayer.system.status.inverter_allows_contactor_closing = true;
 }
 
+TEST_F(Tesla221AutoFullTest, ShutdownWhileAutoActiveReturnsToDriveAndNeedsFreshDwell) {
+  EnterAuto(1);
+  datalayer.system.info.equipment_stop_active = true;
+  Step(10000, 0);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);  // automatic Accessory dropped
+  Run(10000, 0, 30);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+
+  // Contactors allowed again: still full and idle, but a fresh 60 s dwell is needed.
+  datalayer.system.info.equipment_stop_active = false;
+  Run(10000, 0, 60);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  Step(10000, 0);
+  EXPECT_EQ(pack_->get_221_test_mode(), 1);
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 0u);
+}
+
+TEST_F(Tesla221AutoFullTest, ShutdownKeepsManuallySelectedAccessory) {
+  ASSERT_TRUE(pack_->set_221_test_mode(1));  // manual, not automatic
+  pack_->update_values();
+  set_tesla_221_auto_mode(1, false);
+  datalayer.system.info.equipment_stop_active = true;
+  Step(9900, 0);
+  EXPECT_EQ(pack_->get_221_test_mode(), 1);  // manual selection kept through shutdown
+  datalayer.system.info.equipment_stop_active = false;
+}
+
 TEST_F(Tesla221AutoFullTest, ModelSXIsNotAffected) {
   user_selected_battery_type = BatteryType::TeslaModelSX;
   TeslaBattery sx;
