@@ -24,6 +24,7 @@ class Tesla221ModeTest : public ::testing::Test {
     datalayer.system.status.inverter_allows_contactor_closing = true;
     datalayer.system.status.system_status = ACTIVE;
     datalayer.system.info.equipment_stop_active = false;
+    set_tesla_221_disable_charge_in_non_drive(true);
     pack_ = new TeslaBattery();
     pack_->setup();
     now_ = 0;
@@ -32,6 +33,7 @@ class Tesla221ModeTest : public ::testing::Test {
   void TearDown() override {
     delete pack_;
     user_selected_battery_type = saved_type_;
+    set_tesla_221_disable_charge_in_non_drive(true);
   }
 
   // Runs the CAN transmit scheduler for ms milliseconds (called every 10 ms, as the CAN task does).
@@ -372,6 +374,7 @@ class Tesla221AutoFullTest : public ::testing::Test {
     datalayer.system.info.equipment_stop_active = false;
     datalayer.battery.status.override_charge_power_W = kChargeW;
     set_tesla_221_auto_mode(0, false);
+    set_tesla_221_disable_charge_in_non_drive(true);
     time_ms_ = 1000000;
     set_millis64(time_ms_);
     pack_ = new TeslaBattery();
@@ -380,6 +383,7 @@ class Tesla221AutoFullTest : public ::testing::Test {
 
   void TearDown() override {
     set_tesla_221_auto_mode(0, false);
+    set_tesla_221_disable_charge_in_non_drive(true);
     delete pack_;
     user_selected_battery_type = saved_type_;
     datalayer.battery.status.reported_soc = 0;
@@ -622,6 +626,70 @@ TEST_F(Tesla221AutoFullTest, DwellSurvivesMillisWraparound) {
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   Step(10000, 0);
   EXPECT_EQ(pack_->get_221_test_mode(), 1);
+}
+
+// Session-only testing toggle "Disable charging in ACCESSORY / CONDITIONING" (default on, not persisted).
+TEST_F(Tesla221ModeTest, DisableChargeToggleDefaultsToOn) {
+  EXPECT_TRUE(get_tesla_221_disable_charge_in_non_drive());
+}
+
+TEST_F(Tesla221ModeTest, ChargeToggleOffKeepsNormalChargeLimitInAccessoryAndConditioning) {
+  constexpr uint32_t kChargeW = 5000;
+  datalayer.battery.status.override_charge_power_W = kChargeW;
+  set_tesla_221_disable_charge_in_non_drive(false);
+
+  ASSERT_TRUE(pack_->set_221_test_mode(1));
+  pack_->update_values();
+  EXPECT_EQ(pack_->get_221_commanded_mode(), 1);
+  EXPECT_EQ(pack_->get_221_charge_block_mode(), 1);  // mode still reported for the card note
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, kChargeW);
+  const uint32_t discharge_W = datalayer.battery.status.max_discharge_power_W;
+
+  ASSERT_TRUE(pack_->set_221_test_mode(2));
+  pack_->update_values();
+  EXPECT_EQ(pack_->get_221_commanded_mode(), 2);
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, kChargeW);
+
+  // Toggling back on re-enables the 0 W block in the same mode.
+  set_tesla_221_disable_charge_in_non_drive(true);
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 0u);
+  set_tesla_221_disable_charge_in_non_drive(false);
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, kChargeW);
+  EXPECT_EQ(datalayer.battery.status.max_discharge_power_W, discharge_W);
+
+  // Drive is unaffected by the toggle.
+  ASSERT_TRUE(pack_->set_221_test_mode(0));
+  pack_->update_values();
+  EXPECT_EQ(pack_->get_221_commanded_mode(), 0);
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, kChargeW);
+  set_tesla_221_disable_charge_in_non_drive(true);
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, kChargeW);
+}
+
+TEST_F(Tesla221ModeTest, ChargeToggleOffKeepsNormalChargeLimitDuringShutdownAccessory) {
+  constexpr uint32_t kChargeW = 5000;
+  datalayer.battery.status.override_charge_power_W = kChargeW;
+  set_tesla_221_disable_charge_in_non_drive(false);
+  pack_->update_values();
+
+  datalayer.system.info.equipment_stop_active = true;
+  pack_->update_values();
+  ASSERT_EQ(pack_->get_221_commanded_mode(), 1);  // shutdown ACCESSORY
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, kChargeW);
+  datalayer.system.info.equipment_stop_active = false;
+}
+
+TEST_F(Tesla221AutoFullTest, ChargeToggleOffAlsoAppliesToAutoEnteredMode) {
+  set_tesla_221_disable_charge_in_non_drive(false);
+  EnterAuto(1);
+  EXPECT_EQ(pack_->get_221_charge_block_mode(), 1);
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, kChargeW);
+  set_tesla_221_disable_charge_in_non_drive(true);
+  Step(10000, 0);
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 0u);
 }
 
 }  // namespace

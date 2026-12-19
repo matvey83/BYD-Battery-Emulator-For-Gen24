@@ -1144,7 +1144,8 @@ void TeslaBattery::
 
   // 0x221 mode test safety guardrail: no charging (0 W) in Accessory or Conditioning, to avoid charging while the
   // Tesla BMS is in SUPPORT. Applied last so the balancing float power cannot re-enable charging. Discharge unchanged.
-  if (get_221_charge_block_mode() != 0) {
+  // Skipped while the session-only testing toggle "Disable charging in ACCESSORY / CONDITIONING" is off.
+  if (get_221_charge_block_mode() != 0 && get_tesla_221_disable_charge_in_non_drive()) {
     datalayer_battery->status.max_charge_power_W = 0;
   }
 }
@@ -2780,6 +2781,17 @@ constexpr int16_t AUTO_221_CURRENT_LIMIT_DA = 50;       // 5.0 A
 constexpr uint16_t AUTO_221_FULL_SOC = 10000;           // 100.00 % scaled SOC
 constexpr uint16_t AUTO_221_RELEASE_SOC = 9800;         // 98.00 % scaled SOC
 }  // namespace
+
+// Session-only testing toggle, default true. Deliberately not persisted.
+static std::atomic<bool> tesla_221_disable_charge_in_non_drive{true};
+
+bool get_tesla_221_disable_charge_in_non_drive() {
+  return tesla_221_disable_charge_in_non_drive.load(std::memory_order_relaxed);
+}
+
+void set_tesla_221_disable_charge_in_non_drive(bool disable) {
+  tesla_221_disable_charge_in_non_drive.store(disable, std::memory_order_relaxed);
+}
 
 uint8_t get_tesla_221_auto_mode() {
   return tesla_221_auto_mode.load(std::memory_order_relaxed);

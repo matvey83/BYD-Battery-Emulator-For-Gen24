@@ -1076,4 +1076,9 @@ uint8_t get_tesla_221_auto_mode();
 // Stores the value in RAM and, with persist set, in NVS. Notifies every Tesla pack of the change.
 void set_tesla_221_auto_mode(uint8_t mode, bool persist);
 
+// Session-only (not stored in NVS, so every boot starts disabled): while true (default), Accessory and
+// Conditioning on 0x221 force the charge limit to 0 W. Set false only for testing charging in those modes.
+bool get_tesla_221_disable_charge_in_non_drive();
+void set_tesla_221_disable_charge_in_non_drive(bool disable);
+
 #endif
