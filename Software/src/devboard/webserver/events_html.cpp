@@ -27,7 +27,7 @@ const char EVENTS_HTML_END[] = R"=====(
 static std::vector<EventData> order_events;
 
 /* Changes whenever anything in the table changes: setting an event again bumps its count and
-   timestamp (and may change its data), and clearing the events zeroes them. The page sends back
+   timestamp (and may change its data or state), and clearing the events zeroes them. The page sends back
    the version it shows, and gets rows again only when this differs. */
 static uint32_t events_version() {
   uint32_t hash = 2166136261u;
@@ -36,16 +36,13 @@ static uint32_t events_version() {
     if (event_pointer->occurences == 0) {
       continue;
     }
-    const uint32_t fields[] = {(uint32_t)i, event_pointer->occurences, (uint32_t)event_pointer->timestamp,
-                               (uint32_t)(event_pointer->timestamp >> 32), (uint16_t)event_pointer->data};
-    for (uint32_t field : fields) {
-      hash = (hash ^ field) * 16777619u;
-    }
+    hash = mix_event_into_version(hash, (uint32_t)i, event_pointer);
   }
   return hash;
 }
 
-// The header row and one row per event that has occurred, newest first.
+// The header row and one row per event that has occurred: active events first, then past ones,
+// newest first within each group. Past events are drawn muted in gray.
 static void append_event_rows(String& content, uint32_t version) {
   char header[sizeof(EVENTS_HTML_HEADER_ROW) + 8];
   snprintf(header, sizeof(header), EVENTS_HTML_HEADER_ROW, (unsigned long)version);
@@ -62,8 +59,8 @@ static void append_event_rows(String& content, uint32_t version) {
       order_events.push_back({static_cast<EVENTS_ENUM_TYPE>(i), event_pointer});
     }
   }
-  // Sort events by timestamp
-  std::sort(order_events.begin(), order_events.end(), compareEventsByTimestampDesc);
+  // Sort active events first, then by timestamp
+  std::sort(order_events.begin(), order_events.end(), compareEventsActiveFirst);
   uint64_t current_timestamp = millis64();
 
   // Generate HTML and debug output
@@ -76,8 +73,11 @@ static void append_event_rows(String& content, uint32_t version) {
     String bg_color;
     String text_color = "#000000";
 
-    // Set colors based on event level
-    if (event_level == "INFO") {
+    // Active events keep their severity colors; past events are muted gray
+    if (!is_event_active(event_pointer)) {
+      bg_color = "#4a4a4a";
+      text_color = "#d0d0d0";
+    } else if (event_level == "INFO") {
       bg_color = "#04b34f";
     } else if (event_level == "WARNING") {
       bg_color = "#ff9900";
