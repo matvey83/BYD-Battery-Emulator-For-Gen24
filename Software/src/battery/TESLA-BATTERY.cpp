@@ -501,8 +501,17 @@ void TeslaBattery::
 
   datalayer_battery->status.current_dA = battery_amps;  //13.0A
 
-  balancing_detector.update(millis(), datalayer_battery->status.current_dA, datalayer_battery->status.cell_voltages_mV,
-                            datalayer_battery->info.number_of_cells, datalayer_battery->status.balancing_inference);
+  // A change of the commanded 0x221 state (for example DRIVE to ACCESSORY) starts a new measuring
+  // window, so the verdict is about the new state and does not wait out the settling time again.
+  const uint32_t now_ms = millis();
+  if (last_balancing_vehicle_state != 0xFF && last_balancing_vehicle_state != vehicleState) {
+    balancing_detector.restart_measurement(now_ms, datalayer_battery->status.balancing_inference);
+  }
+  last_balancing_vehicle_state = vehicleState;
+  balancing_detector.update(now_ms, datalayer_battery->status.current_dA, datalayer_battery->status.cell_voltages_mV,
+                            datalayer_battery->info.number_of_cells,
+                            datalayer_battery->info.chemistry == battery_chemistry_enum::LFP ? 3350 : 4000,
+                            datalayer_battery->status.balancing_inference);
 
   datalayer_battery->status.remaining_capacity_Wh =
       soc_hold.expired ? 0

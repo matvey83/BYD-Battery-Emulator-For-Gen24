@@ -45,7 +45,7 @@ void append_uint(String& out, unsigned value, const char* suffix) {
    flagged bars as pending instead. i = balancing inferred from a long rest (see BalancingInference),
    only for batteries that run the detector: phase, seconds in it, verdict, inconclusive reason,
    verdict is from the rest going on now (1/0), seconds measured, spread at start and end (mV),
-   change of the high cells and of the median (0.1 mV), and the three fastest falling cells.
+   change of the high cells and of the median (0.1 mV), and the three fastest falling cells, and the highest cell voltage detection needs (mV).
    The same text goes into the page and answers its polls. */
 void append_cell_json(String& out, const DATALAYER_BATTERY_TYPE& pack) {
   const uint8_t cells = pack.info.number_of_cells;
@@ -76,11 +76,11 @@ void append_cell_json(String& out, const DATALAYER_BATTERY_TYPE& pack) {
   out += (pack.status.balancing_status == BALANCING_STATUS_BLOCKED) ? "1" : "0";
   const BalancingInference& r = pack.status.balancing_inference;
   if (r.phase != BalancingRestPhase::Unavailable) {
-    char buffer[112];
-    snprintf(buffer, sizeof(buffer), ",\"i\":[%u,%lu,%u,%u,%u,%lu,%u,%u,%d,%d,%u,%u,%u]", (unsigned)r.phase,
+    char buffer[120];
+    snprintf(buffer, sizeof(buffer), ",\"i\":[%u,%lu,%u,%u,%u,%lu,%u,%u,%d,%d,%u,%u,%u,%u]", (unsigned)r.phase,
              (unsigned long)r.phase_s, (unsigned)r.verdict, (unsigned)r.reason, r.verdict_current ? 1u : 0u,
              (unsigned long)r.window_s, r.spread_start_mV, r.spread_end_mV, r.high_dV_dmV, r.median_dV_dmV,
-             r.fastest[0], r.fastest[1], r.fastest[2]);
+             r.fastest[0], r.fastest[1], r.fastest[2], r.min_max_cell_mV);
     out += buffer;
   }
   out += "}";
@@ -146,13 +146,13 @@ let d=[],b=[],p=-1,t;
 const H=(j,o,z=b[j])=>{G.children[j].style.background=o?'#fff':z?'#0ff':'blue';C.children[j].style.background=o?z?'#066':'blue':''},
 S=i=>{if(p in d)H(p,0);H(p=i,1);V.textContent='Cell '+(i+1)+': '+d[i]+' mV'+(b[i]?' (balancing)':'')},
 h=s=>(s/3600).toFixed(1)+' h',
-R=([ph,ps,v,r,c,w,s0,s1,dh,dm,...f])=>{
+R=([ph,ps,v,r,c,w,s0,s1,dh,dm,f0,f1,f2,mv])=>{
 const L=['','Balancing','Not balancing','Balancing: inconclusive'],O=['#555','#0ff','#999','#f90'],
 x=['',' The rest ended after '+h(w)+', 2 h are needed.',' The cells were within 5 mV, too close to tell.'][r]||'',
 n=v&&('From a '+h(w)+' rest: spread '+s0+' to '+s1+' mV, high cells '+(dh/(w||1)*360).toFixed(1)+' mV/h against the median '
-+(dm/(w||1)*360).toFixed(1)+' mV/h.'+(f[0]?' Fastest: cells '+f.filter(x=>x).join(', ')+'.':'')+x),
++(dm/(w||1)*360).toFixed(1)+' mV/h.'+(f0?' Fastest: cells '+[f0,f1,f2].filter(x=>x).join(', ')+'.':'')+x),
 q=v?' Last rest ('+h(w)+'): '+L[v].replace('Balancing: ','').toLowerCase()+'.':'';
-return c?[L[v],O[v],n]:ph==2?['Balancing: calculating',O[0],'At rest '+(ps/60|0)+' min. Measuring starts at 45 min and takes 2 h.'+q]
+return c?[L[v],O[v],n]:ph==4?['Balancing: waiting',O[0],'Balancing detection needs max cell \u2265 '+(mv/1000).toFixed(2)+' V'+(mv==3350?' (LFP)':'')+q]:ph==2?['Balancing: calculating',O[0],'At rest '+(ps/60|0)+' min. Measuring starts at 45 min and takes 2 h.'+q]
 :ph==3?['Balancing: calculating',O[0],'Measuring '+h(ps)+' of 2.0 h.'+q]
 :v?[L[v],O[v],'Current is above 2 A now. '+n]:['Balancing: waiting',O[0],'Checks once the current stays under 2 A.']},
 draw=j=>{

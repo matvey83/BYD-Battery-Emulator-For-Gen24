@@ -30,7 +30,26 @@ class BalancingDetector {
   static constexpr int32_t SPREAD_NOISE_mV = 2;
   static constexpr float MAX_CORRELATION = -0.3f;  // Start voltage against change, over all cells
 
-  void update(uint32_t now_ms, int32_t current_dA, const uint16_t* cells_mV, uint8_t cells, BalancingInference& out) {
+  // Starts a new measuring window from now, without waiting out the settling time again. Only does
+  // something once the rest has settled and is measuring; while settling or not at rest it changes
+  // nothing. A verdict from the window before stays on show, marked as from an earlier window.
+  void restart_measurement(uint32_t now_ms, BalancingInference& out) {
+    if (!at_rest_ || !measuring_) {
+      return;
+    }
+    if (out.verdict != BalancingVerdict::None) {
+      out.verdict_current = false;
+    }
+    take_baseline(now_ms);
+    out.phase = BalancingRestPhase::Measuring;
+    out.phase_s = 0;
+  }
+
+  // min_max_cell_mV: detection only runs while the highest cell that has been read is at least this
+  // high (3350 mV for LFP, 4000 mV otherwise). Below it the rest is ended and the phase is VoltageTooLow.
+  void update(uint32_t now_ms, int32_t current_dA, const uint16_t* cells_mV, uint8_t cells, uint16_t min_max_cell_mV,
+              BalancingInference& out) {
+    out.min_max_cell_mV = min_max_cell_mV;
     if (cells == 0 || cells > MAX_AMOUNT_CELLS) {
       end_rest(out);
       cells_ = 0;
@@ -56,6 +75,17 @@ class BalancingDetector {
       } else {
         ema_q8_[i] += (v - ema_q8_[i]) / 32;
       }
+    }
+    uint16_t max_mV = 0;
+    for (uint8_t i = 0; i < cells_; i++) {
+      if (cells_mV[i] != 0) {
+        max_mV = std::max(max_mV, cells_mV[i]);
+      }
+    }
+    if (max_mV != 0 && max_mV < min_max_cell_mV) {
+      end_rest(out);
+      out.phase = BalancingRestPhase::VoltageTooLow;
+      return;
     }
     if (!quiet) {
       return;

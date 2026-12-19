@@ -13,10 +13,11 @@ static inline int32_t current_dA_to_power_W(int16_t current_dA, uint16_t voltage
 /** Balancing inferred from cell voltages during a long rest, for packs that do not report it
  * (Tesla). Filled by BalancingDetector (battery/balancing_detector.h). */
 enum class BalancingRestPhase : uint8_t {
-  Unavailable = 0,  // This battery type does not run the detector
-  NotAtRest = 1,    // Current above the rest limit, or no cell voltages yet
-  Settling = 2,     // At rest, waiting out the voltage relaxation after current stopped
-  Measuring = 3,    // At rest, baseline taken, measuring the drop
+  Unavailable = 0,    // This battery type does not run the detector
+  NotAtRest = 1,      // Current above the rest limit, or no cell voltages yet
+  Settling = 2,       // At rest, waiting out the voltage relaxation after current stopped
+  Measuring = 3,      // At rest, baseline taken, measuring the drop
+  VoltageTooLow = 4,  // The highest cell is below the voltage where detection is allowed
 };
 enum class BalancingVerdict : uint8_t { None = 0, Detected = 1, NotDetected = 2, Inconclusive = 3 };
 enum class BalancingInconclusive : uint8_t {
@@ -36,9 +37,10 @@ struct BalancingInference {
   uint32_t window_s = 0;
   uint16_t spread_start_mV = 0;
   uint16_t spread_end_mV = 0;
-  int16_t high_dV_dmV = 0;    // Mean change of the high cells (at least 5 mV above the median), 0.1 mV
-  int16_t median_dV_dmV = 0;  // Median change of all cells, 0.1 mV
-  uint8_t fastest[3] = {};    // Cell numbers (from 1) that fell most against the median, 0 = none
+  int16_t high_dV_dmV = 0;       // Mean change of the high cells (at least 5 mV above the median), 0.1 mV
+  int16_t median_dV_dmV = 0;     // Median change of all cells, 0.1 mV
+  uint8_t fastest[3] = {};       // Cell numbers (from 1) that fell most against the median, 0 = none
+  uint16_t min_max_cell_mV = 0;  // Highest cell voltage detection needs, 3350 for LFP, 4000 otherwise
 };
 
 // Per-battery DTC storage to allow common display code

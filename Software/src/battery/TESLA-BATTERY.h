@@ -140,6 +140,8 @@ class TeslaBattery : public CanBattery {
  private:
   TeslaHtmlRenderer renderer;
   BalancingDetector balancing_detector;
+  // Commanded 0x221 state seen at the last update_values(); 0xFF before the first one
+  uint8_t last_balancing_vehicle_state = 0xFF;
 
   // OBSOLETE fallback: total capacity from the user selected GTW pack energy (50/74/62/100 kWh), set once in setup().
   // Used only when the pack reports no plausible capacity when new (0x392/0x292, legacy S/X packs report none).
