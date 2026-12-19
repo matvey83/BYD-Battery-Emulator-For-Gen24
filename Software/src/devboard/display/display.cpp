@@ -478,7 +478,6 @@ static void cpy(char* dst, const char* src) {
 // The top two rows, the same on every page: tall SOC, amps and watts, then one rotating line
 static void print_battery_status(int row, DATALAYER_BATTERY_TYPE& battery, int num, StatusPage page) {
   DATALAYER_BATTERY_STATUS_TYPE& status = battery.status;
-  const bool current_available = pack_current_available(battery);
   char buf[22];
   memset(buf, ' ', sizeof(buf));
 
@@ -489,13 +488,7 @@ static void print_battery_status(int row, DATALAYER_BATTERY_TYPE& battery, int n
 
   // Top row: signed amps and watts, with the pack number when there are several
   char field[STATUS_FIELD_COLS + 1];
-  if (current_available) {
-    format_power_row(field, pack_current_dA(status), pack_power_W(status), num_batteries > 1);
-  } else {  // Power comes from the current, a placeholder while there is no current reading
-    memset(field, ' ', STATUS_FIELD_COLS);
-    field[STATUS_FIELD_COLS] = '\0';
-    memcpy(field + STATUS_FIELD_COLS - 3, "N/A", 3);
-  }
+  format_power_row(field, pack_current_dA(status), pack_power_W(status), num_batteries > 1);
   if (num_batteries > 1) {
     // The pack number is drawn as a small digit cut out of a white box
     uint8_t label[PACK_LABEL_PX];
