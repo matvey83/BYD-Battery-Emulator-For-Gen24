@@ -1,4 +1,5 @@
 #include "TESLA-BATTERY.h"
+#include <cstdlib>
 #include <cstring>  //For unit test
 #include "../battery/BATTERIES.h"
 #include "../communication/can/comm_can.h"
@@ -7,6 +8,9 @@
 #include "../datalayer/datalayer_extended.h"  //For Advanced Battery Insights webpage
 #include "../devboard/utils/events.h"
 #include "../devboard/utils/logging.h"
+#ifndef UNIT_TEST
+#include "../communication/nvm/comm_nvm.h"
+#endif
 
 /* Credits: */
 /* Some of the original CAN frame parsing code below comes from Per Carlen's bms_comms_tesla_model3.py (https://gitlab.com/pelle8/batt2gen24/) */
@@ -1175,6 +1179,10 @@ void TeslaBattery::
   datalayer_tesla->CP_alertMatrixActive[93] = CP_a094_inductiveResetSuccessful;
   datalayer_tesla->CP_alertMatrixActive[94] = CP_a095_thermalDcLimitActive;
   datalayer_tesla->CP_alertMatrixActive[95] = CP_a096_pilotWake;
+
+  // Auto full mode: may change the 0x221 mode test selection before it is applied below, so the
+  // 0 A charge limit further down applies in the same update.
+  update_221_auto_mode();
 
   //Safety checks for CAN message sending
   if ((datalayer.system.status.inverter_allows_contactor_closing == true) &&
@@ -2905,16 +2913,19 @@ bool TeslaBattery::set_221_test_mode(uint8_t mode) {
   switch (mode) {
     case 0:
       test_221_mode.store(CAR_DRIVE, std::memory_order_relaxed);
-      return true;
+      break;
     case 1:
       test_221_mode.store(ACCESSORY, std::memory_order_relaxed);
-      return true;
+      break;
     case 2:
       test_221_mode.store(CONDITIONING, std::memory_order_relaxed);
-      return true;
+      break;
     default:
       return false;
   }
+  // Count the manual click after storing the mode, so update_values() never sees the click with the old mode.
+  manual_221_seq.fetch_add(1, std::memory_order_release);
+  return true;
 }
 
 uint8_t TeslaBattery::get_221_test_mode() {
@@ -3211,5 +3222,121 @@ void TeslaBattery::setup(void) {  // Performs one time setup at startup
     datalayer_battery->info.max_cell_voltage_mV = MAX_CELL_VOLTAGE_NCA_NCM;
     datalayer_battery->info.min_cell_voltage_mV = MIN_CELL_VOLTAGE_NCA_NCM;
     datalayer_battery->info.max_cell_voltage_deviation_mV = MAX_CELL_DEVIATION_NCA_NCM;
+  }
+}
+
+namespace {
+// Auto full mode setting (NVS key T221FULL): 0 off, 1 Accessory, 2 Conditioning.
+std::atomic<uint8_t> tesla_221_auto_mode{0};
+// Incremented on every change of the setting, so each pack notices changes made from the web task.
+std::atomic<uint32_t> tesla_221_auto_mode_seq{0};
+constexpr uint32_t AUTO_221_FULL_DWELL_MS = 60000;      // 60 s at 100 % scaled SOC and < 5 A before switching
+constexpr uint32_t AUTO_221_DISCHARGE_DWELL_MS = 5000;  // 5 s of >= 5 A discharge before returning to Drive
+constexpr int16_t AUTO_221_CURRENT_LIMIT_DA = 50;       // 5.0 A
+constexpr uint16_t AUTO_221_FULL_SOC = 10000;           // 100.00 % scaled SOC
+constexpr uint16_t AUTO_221_RELEASE_SOC = 9800;         // 98.00 % scaled SOC
+}  // namespace
+
+uint8_t get_tesla_221_auto_mode() {
+  return tesla_221_auto_mode.load(std::memory_order_relaxed);
+}
+
+void set_tesla_221_auto_mode(uint8_t mode, bool persist) {
+  if (mode > 2) {
+    return;
+  }
+  if (tesla_221_auto_mode.exchange(mode, std::memory_order_relaxed) != mode) {
+    tesla_221_auto_mode_seq.fetch_add(1, std::memory_order_release);
+  }
+#ifndef UNIT_TEST
+  if (persist) {
+    BatteryEmulatorSettingsStore settings(false);
+    settings.saveUInt("T221FULL", mode);
+  }
+#else
+  (void)persist;
+#endif
+}
+
+void TeslaBattery::update_221_auto_mode() {
+  if (!supports_221_mode_test()) {
+    return;
+  }
+  const uint32_t now = millis();
+  const uint16_t soc = datalayer_battery->status.reported_soc;      // scaled SOC, 0.01 %
+  const int32_t current_dA = datalayer_battery->status.current_dA;  // negative = discharge
+  // Same gate as the shutdown sequence below: while it is closed the pack is shutting down.
+  const bool shutdown =
+      !((datalayer.system.status.inverter_allows_contactor_closing == true) &&
+        (datalayer.system.status.system_status != FAULT) && (!datalayer.system.info.equipment_stop_active));
+  const uint8_t setting = tesla_221_auto_mode.load(std::memory_order_relaxed);
+
+  // Setting changed (web task): read the sequence first, then the value.
+  const uint32_t setting_seq = tesla_221_auto_mode_seq.load(std::memory_order_acquire);
+  if (setting_seq != seen_auto_221_setting_seq) {
+    seen_auto_221_setting_seq = setting_seq;
+    manual_drive_override = false;
+    auto_221_full_timing = false;
+    if (setting == 0) {
+      if (auto_221_active) {
+        test_221_mode.store(CAR_DRIVE, std::memory_order_relaxed);
+        auto_221_active = false;
+      }
+    } else if (auto_221_active) {
+      // Switched between Accessory and Conditioning while auto-active: follow immediately.
+      test_221_mode.store(setting == 1 ? ACCESSORY : CONDITIONING, std::memory_order_relaxed);
+    }
+  }
+
+  // Manual click (web task): the user takes over.
+  const uint32_t manual_seq = manual_221_seq.load(std::memory_order_acquire);
+  if (manual_seq != seen_manual_221_seq) {
+    seen_manual_221_seq = manual_seq;
+    auto_221_active = false;
+    auto_221_full_timing = false;
+    auto_221_discharge_timing = false;
+    // Drive picked while the pack is still nearly full: hold off until it drops below 98 %.
+    manual_drive_override =
+        test_221_mode.load(std::memory_order_relaxed) == CAR_DRIVE && setting != 0 && soc >= AUTO_221_RELEASE_SOC;
+  }
+
+  if (soc < AUTO_221_RELEASE_SOC) {
+    manual_drive_override = false;
+  }
+
+  if (auto_221_active) {
+    auto_221_full_timing = false;
+    if (soc < AUTO_221_RELEASE_SOC) {
+      test_221_mode.store(CAR_DRIVE, std::memory_order_relaxed);
+      auto_221_active = false;
+      auto_221_discharge_timing = false;
+    } else if (current_dA <= -AUTO_221_CURRENT_LIMIT_DA) {
+      if (!auto_221_discharge_timing) {
+        auto_221_discharge_timing = true;
+        auto_221_discharge_since_ms = now;
+      } else if (now - auto_221_discharge_since_ms >= AUTO_221_DISCHARGE_DWELL_MS) {
+        test_221_mode.store(CAR_DRIVE, std::memory_order_relaxed);
+        auto_221_active = false;
+        auto_221_discharge_timing = false;
+      }
+    } else {
+      auto_221_discharge_timing = false;
+    }
+    return;
+  }
+
+  auto_221_discharge_timing = false;
+  const bool full_and_idle = soc >= AUTO_221_FULL_SOC && std::abs(current_dA) < AUTO_221_CURRENT_LIMIT_DA;
+  const bool can_enter = setting != 0 && !shutdown && !manual_drive_override &&
+                         test_221_mode.load(std::memory_order_relaxed) == CAR_DRIVE && full_and_idle;
+  if (!can_enter) {
+    auto_221_full_timing = false;
+  } else if (!auto_221_full_timing) {
+    auto_221_full_timing = true;
+    auto_221_full_since_ms = now;
+  } else if (now - auto_221_full_since_ms >= AUTO_221_FULL_DWELL_MS) {
+    test_221_mode.store(setting == 1 ? ACCESSORY : CONDITIONING, std::memory_order_relaxed);
+    auto_221_active = true;
+    auto_221_full_timing = false;
   }
 }

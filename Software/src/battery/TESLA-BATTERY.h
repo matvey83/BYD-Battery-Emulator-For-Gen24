@@ -220,6 +220,18 @@ class TeslaBattery : public CanBattery {
   static const uint8_t CONDITIONING = 4;
   // 0x221 mode test selection (Drive, Accessory or Conditioning). Written by the web task, read by update_values().
   std::atomic<uint8_t> test_221_mode{CAR_DRIVE};
+  // Auto full mode (persisted setting T221FULL). The web task only bumps the sequence counters; update_values()
+  // (battery task) owns test_221_mode changes made by the automation and all the state below.
+  std::atomic<uint32_t> manual_221_seq{0};  // incremented by every manual set_221_test_mode() call
+  uint32_t seen_manual_221_seq = 0;
+  uint32_t seen_auto_221_setting_seq = 0;
+  bool auto_221_active = false;        // Accessory/Conditioning was entered by the automation
+  bool manual_drive_override = false;  // user picked Drive at >= 98 % scaled SOC: don't auto-switch until < 98 %
+  bool auto_221_full_timing = false;   // dwell at 100 % scaled SOC and < 5 A in progress
+  uint32_t auto_221_full_since_ms = 0;
+  bool auto_221_discharge_timing = false;  // >= 5 A discharge in progress while auto-active
+  uint32_t auto_221_discharge_since_ms = 0;
+  void update_221_auto_mode();
   uint8_t powerDownSeconds = 9;  // Car power down (i.e. contactor open) tracking timer, 3 seconds per sendingState
   //0x2E1 VCFRONT_status, 6 mux tracker
   uint8_t muxNumber_TESLA_2E1 = 0;
@@ -1284,5 +1296,10 @@ class TeslaBattery : public CanBattery {
   bool CP_a095_thermalDcLimitActive = false;
   bool CP_a096_pilotWake = false;
 };
+
+// Auto full mode setting (persisted, key T221FULL): 0 off, 1 Accessory, 2 Conditioning. Default 0.
+uint8_t get_tesla_221_auto_mode();
+// Stores the value in RAM and, with persist set, in NVS. Notifies every Tesla pack of the change.
+void set_tesla_221_auto_mode(uint8_t mode, bool persist);
 
 #endif

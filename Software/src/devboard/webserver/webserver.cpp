@@ -8,6 +8,7 @@
 #include "../../battery/BATTERIES.h"
 #include "../../battery/BYD-ATTO-3-BALANCE-HTML.h"
 #include "../../battery/Battery.h"
+#include "../../battery/TESLA-BATTERY.h"
 #ifndef SMALL_FLASH_DEVICE  // Chargers are left out of the small flash devices
 #include "../../charger/CHARGERS.h"
 #endif  // SMALL_FLASH_DEVICE
@@ -1052,6 +1053,16 @@ void init_webserver() {
       },
       [](String value) { return tesla_221_test_pack() != nullptr && (value == "0" || value == "1" || value == "2"); });
 
+  // Route for the Tesla Model 3/Y 0x221 auto full mode setting (value 0 off, 1 Accessory, 2 Conditioning), persisted
+  update_string(
+      "/tesla221AutoMode",
+      [](String value) {
+        if (tesla_221_test_pack() != nullptr) {
+          set_tesla_221_auto_mode((uint8_t)value.toInt(), true);
+        }
+      },
+      [](String value) { return tesla_221_test_pack() != nullptr && (value == "0" || value == "1" || value == "2"); });
+
   // Route for equipment stop/resume
   update_string("/equipmentStop", [](String value) {
     if (value == "true" || value == "1") {
@@ -1952,15 +1963,16 @@ static bool render_live(CheckedHtml& content) {
       const bool t221_shutdown = datalayer.system.info.equipment_stop_active ||
                                  datalayer.system.status.system_status == FAULT ||
                                  !datalayer.system.status.inverter_allows_contactor_closing;
-      char t221_state[240];
-      snprintf(t221_state, sizeof(t221_state),
-               "<i id='T221' hidden data-s='%u' data-c='%u' data-d='%d' data-x='%u' data-h='%s' data-m='%s' "
-               "data-k='%s'></i>",
-               t221->get_221_test_mode(), t221->get_221_commanded_mode(), t221_shutdown ? 1 : 0,
-               t221->get_221_charge_block_mode(),
-               tesla_ui_label(tesla_name(hv_states, 7, t221->get_tesla_bms_hv_state())).c_str(),
-               tesla_ui_label(tesla_name(bms_states, 11, t221->get_tesla_bms_state())).c_str(),
-               tesla_ui_label(tesla_name(contactor_states, 7, t221->get_tesla_bms_contactor_state())).c_str());
+      char t221_state[256];
+      snprintf(
+          t221_state, sizeof(t221_state),
+          "<i id='T221' hidden data-s='%u' data-c='%u' data-d='%d' data-x='%u' data-a='%u' data-h='%s' data-m='%s' "
+          "data-k='%s'></i>",
+          t221->get_221_test_mode(), t221->get_221_commanded_mode(), t221_shutdown ? 1 : 0,
+          t221->get_221_charge_block_mode(), get_tesla_221_auto_mode(),
+          tesla_ui_label(tesla_name(hv_states, 7, t221->get_tesla_bms_hv_state())).c_str(),
+          tesla_ui_label(tesla_name(bms_states, 11, t221->get_tesla_bms_state())).c_str(),
+          tesla_ui_label(tesla_name(contactor_states, 7, t221->get_tesla_bms_contactor_state())).c_str());
       content += t221_state;
     }
 
@@ -2431,6 +2443,8 @@ fetch('https://api.github.com/repos/dalathegreat/Battery-Emulator/releases/lates
 static const char main_page_end[] =
     R"html(<br/><button id='E0' hidden style="background:red;color:white;cursor:pointer;" onclick="if(confirm('This action will attempt to open contactors on the battery. Are you sure?')) { estop(true); }">Open Contactors</button><button id='E1' hidden style="background:green;color:white;cursor:pointer;" onclick="if(confirm('This action will attempt to close contactors and enable power transfer. Are you sure?')) { estop(false); }">Close Contactors</button><br/>
 <style>.t221-sel{background-color:#F5CC00!important;color:#111!important;font-weight:bold}</style><div id='T221box' hidden style="background-color:#333;padding:10px;margin-bottom:10px;border-radius:50px;text-align:center"><h4>Tesla Mode</h4>
+<h4 style="font-weight:normal;font-size:.9em;margin-bottom:.2em"><label><input type='checkbox' id='T221AC' onchange="t221Auto()"> Automatically set state when battery is at 100% (scaled) to:</label> <select id='T221AS' onchange="t221Auto()"><option value='1'>ACCESSORY</option><option value='2'>CONDITIONING</option></select></h4>
+<h4 style="color:#aaa;font-weight:normal;font-size:.8em;margin-top:0">Switches after 60 s at 100% scaled SOC and &lt; 5 A (charging disabled while active); returns to Drive on discharge (&gt; 5 A for 5 s) or below 98% SOC.</h4>
 <h4 style="color:#aaa;font-weight:normal;font-size:.85em;margin-bottom:.2em">Commanding pack to set state to:</h4>
 <div style="display:flex;flex-wrap:nowrap;justify-content:center;gap:6px"><button id='T221B0' style="padding:8px 10px;margin:0;font-size:14px;white-space:nowrap" onclick="send('/tesla221Mode?value=0')">Drive</button><button id='T221B1' style="padding:8px 10px;margin:0;font-size:14px;white-space:nowrap" onclick="send('/tesla221Mode?value=1')">Accessory</button><button id='T221B2' style="padding:8px 10px;margin:0;font-size:14px;white-space:nowrap" onclick="send('/tesla221Mode?value=2')">Conditioning</button></div>
 <h4 id='T221st' hidden style="color:#bbb;font-weight:normal;font-size:.9em"></h4>
@@ -2451,12 +2465,15 @@ function clk(){var u=g('utc');if(u)u.textContent=new Date(+new Date+O).toISOStri
 function state(){var s=g('S'),u=g('utc');if(u){O=u.getAttribute('data-t')*1000-new Date;clk()}if(!s)return'';var p=s.getAttribute('data-p')=='1',e=s.getAttribute('data-e')=='1';
 g('P0').hidden=p;g('P1').hidden=!p;g('E0').hidden=e;g('E1').hidden=!e;return s.getAttribute('data-b')}
 function t221(){var t=g('T221'),x=g('T221box');if(!x)return;x.hidden=!t;if(!t)return;
+var ac=g('T221AC'),as=g('T221AS'),av=t.getAttribute('data-a');
+if(ac&&as&&av!==null&&as.getAttribute('data-v')!==av&&document.activeElement!=as&&document.activeElement!=ac){as.setAttribute('data-v',av);ac.checked=av!='0';if(av!='0')as.value=av}
 var m=+t.getAttribute('data-s'),c=+t.getAttribute('data-c'),d=t.getAttribute('data-d')=='1',n=['Drive','Accessory','Conditioning'],st=g('T221st'),msg='';
 for(var i=0;i<3;i++){var b=g('T221B'+i);if(i==c)b.classList.add('t221-sel');else b.classList.remove('t221-sel')}
 if(c!=m){msg=c==3?'Shutdown: Going down':c==4?'Shutdown: Off':d&&c==1?'Shutdown: Accessory':m<3?'Applying '+n[m]+'\u2026':''}
 st.textContent=msg;st.hidden=!msg;
 var cg=g('T221chg'),cb=+t.getAttribute('data-x');if(cg){cg.textContent=cb==1?'Charging disabled (0 A) in Accessory':cb==2?'Charging disabled (0 A) in Conditioning':'';cg.hidden=!cg.textContent}
 g('T221hv').textContent=t.getAttribute('data-h');var bm=t.getAttribute('data-m');g('T221bms').textContent=bm=='Support'?'Support (Accessory or Conditioning)':bm=='FEIM'?'FEIM (periodic isolation check)':bm;g('T221ct').textContent=t.getAttribute('data-k')}
+function t221Auto(){var ac=g('T221AC'),as=g('T221AS');if(!ac||!as)return;var v=ac.checked?(as.value=='2'?'2':'1'):'0';as.setAttribute('data-v',v);send('/tesla221AutoMode?value='+v)}
 function later(ms){clearTimeout(T);T=setTimeout(tick,ms)}
 function tick(){clearTimeout(T);if(document.hidden||X)return;if(Q){Q=2;return}
 if(!window.fetch)return location.reload();
