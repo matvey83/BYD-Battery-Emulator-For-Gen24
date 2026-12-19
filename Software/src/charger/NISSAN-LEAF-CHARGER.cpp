@@ -143,9 +143,8 @@ void NissanLeafCharger::transmit_can(unsigned long currentMillis) {
     //    so 0x64=100. 0xA0=160. so 60 decimal steps. 1 step=100W???
 
     // This line controls if power should flow or not
-    if (PPStatus &&
-        datalayer.charger
-            .charger_HV_enabled) {  //Charging starts when cable plugged in and User has requested charging to start via WebUI
+    if (PPStatus && datalayer.charger.charger_HV_enabled &&
+        charging_allowed()) {  //Charging starts when cable plugged in and User has requested charging to start via WebUI
       // clamp min and max values
       if (OBCpowerSetpoint > 0xA0) {  //15A TODO, raise once cofirmed how to map bits into frame0 and frame1
         OBCpowerSetpoint = 0xA0;

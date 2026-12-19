@@ -39,6 +39,14 @@ class Charger {
  protected:
   Charger(ChargerType type) : m_type(type) {}
 
+  // HV output only while the battery may be charged: no FAULT, pause or equipment stop, battery CAN alive and
+  // a charge limit above 0 (full, overvoltage and the BMS's own limit all zero it)
+  bool charging_allowed() {
+    return datalayer.system.status.system_status != FAULT && !emulator_pause_request_ON &&
+           !datalayer.system.info.equipment_stop_active && datalayer.battery.status.CAN_battery_still_alive > 0 &&
+           datalayer.battery.status.max_charge_power_W > 0;
+  }
+
  private:
   ChargerType m_type;
 };
