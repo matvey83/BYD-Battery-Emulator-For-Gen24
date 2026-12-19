@@ -46,6 +46,15 @@ inline uint32_t cellmonitor_data_tag(const DATALAYER_BATTERY_TYPE& pack) {
   mix(pack.status.cell_min_voltage_mV);
   mix(pack.status.cell_max_voltage_mV);
   mix(pack.status.balancing_status);
+  const BalancingInference& inf = pack.status.balancing_inference;
+  mix((uint32_t)inf.phase | ((uint32_t)inf.verdict << 8) | ((uint32_t)inf.reason << 16) |
+      ((uint32_t)inf.verdict_current << 24));
+  mix(inf.phase_s);
+  mix(inf.window_s);
+  mix(inf.spread_start_mV | ((uint32_t)inf.spread_end_mV << 16));
+  mix((uint16_t)inf.high_dV_dmV | ((uint32_t)(uint16_t)inf.median_dV_dmV << 16));
+  mix(inf.fastest[0] | ((uint32_t)inf.fastest[1] << 8) | ((uint32_t)inf.fastest[2] << 16));
+  mix(inf.min_max_cell_mV);
   mix(pack.info.module_grouping.module_count);
   for (uint8_t i = 0; i < pack.info.module_grouping.module_count; i++) {
     mix(pack.info.module_grouping.bricks_in_module[i]);
@@ -60,6 +69,10 @@ inline uint32_t cellmonitor_data_tag(const DATALAYER_BATTERY_TYPE& pack) {
    can flag cells for balancing long before it actually bleeds them; while the aggregate status
    reports that waiting state, the page labels the flagged bars as pending instead. m = bricks per
    module, left out unless the battery integration knows the grouping (see module_grouping.h).
+   i = balancing inferred from a long rest (see BalancingInference), only for batteries that run the
+   detector: phase, seconds in it, verdict, inconclusive reason, verdict is from the rest going on now
+   (1/0), seconds measured, spread at start and end (mV), change of the high cells and of the median
+   (0.1 mV), the three fastest falling cells, and the highest cell voltage detection needs (mV).
    v = cellmonitor_data_tag. The same text goes into the page and answers its polls. Out is
    anything with += (const char*), such as String or std::string. */
 template <typename Out>
@@ -93,6 +106,15 @@ void cellmonitor_append_json(Out& out, const DATALAYER_BATTERY_TYPE& pack) {
   if (pack.info.module_grouping.known()) {
     out += ",\"m\":";
     pack.info.module_grouping.append_json(out);
+  }
+  const BalancingInference& r = pack.status.balancing_inference;
+  if (r.phase != BalancingRestPhase::Unavailable) {
+    char buffer[120];
+    snprintf(buffer, sizeof(buffer), ",\"i\":[%u,%lu,%u,%u,%u,%lu,%u,%u,%d,%d,%u,%u,%u,%u]", (unsigned)r.phase,
+             (unsigned long)r.phase_s, (unsigned)r.verdict, (unsigned)r.reason, r.verdict_current ? 1u : 0u,
+             (unsigned long)r.window_s, r.spread_start_mV, r.spread_end_mV, r.high_dV_dmV, r.median_dV_dmV,
+             r.fastest[0], r.fastest[1], r.fastest[2], r.min_max_cell_mV);
+    out += buffer;
   }
   snprintf(number, sizeof(number), ",\"v\":%lu}", (unsigned long)cellmonitor_data_tag(pack));
   out += number;

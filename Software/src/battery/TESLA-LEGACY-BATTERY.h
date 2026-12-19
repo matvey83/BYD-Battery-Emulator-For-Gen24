@@ -20,6 +20,7 @@ class TeslaLegacyBattery : public CanBattery {
 
  private:
   TeslaLegacyHtmlRenderer renderer{&datalayer_extended.tesla, &datalayer.battery};
+  BalancingDetector balancing_detector;
   void apply_series_limits(uint16_t series_cells);
   // 0x6F2 cell-voltage mux tracking. Per instance: function-local statics were
   // shared by every TeslaLegacyBattery (double-battery setups) and made the

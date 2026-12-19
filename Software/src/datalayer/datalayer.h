@@ -11,6 +11,39 @@ static inline int32_t current_dA_to_power_W(int16_t current_dA, uint16_t voltage
   return ((int32_t)voltage_dV * (int32_t)current_dA) / 100;
 }
 
+/** Balancing inferred from cell voltages during a long rest, for packs that do not report it
+ * (Tesla). Filled by BalancingDetector (battery/balancing_detector.h). */
+enum class BalancingRestPhase : uint8_t {
+  Unavailable = 0,    // This battery type does not run the detector
+  NotAtRest = 1,      // Current above the rest limit, or no cell voltages yet
+  Settling = 2,       // At rest, waiting out the voltage relaxation after current stopped
+  Measuring = 3,      // At rest, baseline taken, measuring the drop
+  VoltageTooLow = 4,  // The highest cell is below the voltage where detection is allowed
+};
+enum class BalancingVerdict : uint8_t { None = 0, Detected = 1, NotDetected = 2, Inconclusive = 3 };
+enum class BalancingInconclusive : uint8_t {
+  None = 0,
+  RestTooShort = 1,  // The rest ended before the minimum measuring time
+  SmallSpread = 2,   // Cells were already within the noise of each other at the baseline
+};
+struct BalancingInference {
+  BalancingRestPhase phase = BalancingRestPhase::Unavailable;
+  BalancingVerdict verdict = BalancingVerdict::None;
+  BalancingInconclusive reason = BalancingInconclusive::None;
+  /** True while the verdict is about the rest going on now, false when it is from an earlier one */
+  bool verdict_current = false;
+  /** Seconds in the current phase (Settling or Measuring) */
+  uint32_t phase_s = 0;
+  /** Measuring time the verdict covers, in seconds, and its numbers. dV are changes over that time */
+  uint32_t window_s = 0;
+  uint16_t spread_start_mV = 0;
+  uint16_t spread_end_mV = 0;
+  int16_t high_dV_dmV = 0;       // Mean change of the high cells (at least 5 mV above the median), 0.1 mV
+  int16_t median_dV_dmV = 0;     // Median change of all cells, 0.1 mV
+  uint8_t fastest[3] = {};       // Cell numbers (from 1) that fell most against the median, 0 = none
+  uint16_t min_max_cell_mV = 0;  // Highest cell voltage detection needs, 3350 for LFP, 4000 otherwise
+};
+
 // Per-battery DTC storage to allow common display code
 struct DATALAYER_BATTERY_DTC_TYPE {
   static constexpr int MAX_DTC_COUNT = 32;
@@ -222,6 +255,8 @@ struct DATALAYER_BATTERY_STATUS_TYPE {
    * Not available for all battery manufacturers. Read and write with get() and set().
    */
   CellBalancingStatus cell_balancing_status;
+  /** Balancing inferred from a long rest, see BalancingInference. Unavailable on most batteries */
+  BalancingInference balancing_inference;
 };
 
 struct DATALAYER_BATTERY_SETTINGS_TYPE {
