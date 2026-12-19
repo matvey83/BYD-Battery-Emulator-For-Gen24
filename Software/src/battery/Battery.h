@@ -144,6 +144,8 @@ class Battery {
   virtual uint8_t get_221_test_mode() { return 0; }
   // Mode currently commanded on 0x221: 0 Drive, 1 Accessory, 2 Conditioning, 3 Going down, 4 Off.
   virtual uint8_t get_221_commanded_mode() { return 0; }
+  // 0x221 mode forcing the charge limit to 0 W: 0 none (Drive), 1 Accessory, 2 Conditioning.
+  virtual uint8_t get_221_charge_block_mode() { return 0; }
   virtual uint8_t get_tesla_bms_hv_state() { return 0; }
   virtual uint8_t get_tesla_bms_state() { return 0; }
   virtual uint8_t get_tesla_bms_contactor_state() { return 0; }

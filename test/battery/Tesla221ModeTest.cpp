@@ -275,3 +275,67 @@ TEST_F(Tesla221ModeTest, FaultAndInverterBlockOverrideAccessory) {
 }
 
 }  // namespace
+// 0 A charge limit guardrail: no charging while Accessory or Conditioning is selected or commanded on 0x221.
+TEST_F(Tesla221ModeTest, ChargeLimitIsZeroInAccessoryAndConditioningAndRestoredInDrive) {
+  constexpr uint32_t kChargeW = 5000;
+  datalayer.battery.status.override_charge_power_W = kChargeW;
+
+  // Boot default is Drive: normal charging.
+  pack_->update_values();
+  EXPECT_EQ(pack_->get_221_charge_block_mode(), 0);
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, kChargeW);
+  const uint32_t discharge_W = datalayer.battery.status.max_discharge_power_W;
+
+  // Selected Accessory: charging stops right away, before the mode is commanded.
+  ASSERT_TRUE(pack_->set_221_test_mode(1));
+  EXPECT_EQ(pack_->get_221_charge_block_mode(), 1);
+  pack_->update_values();
+  EXPECT_EQ(pack_->get_221_commanded_mode(), 1);
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 0u);
+  EXPECT_EQ(datalayer.battery.status.max_discharge_power_W, discharge_W);  // discharge untouched
+
+  // Selected Conditioning.
+  ASSERT_TRUE(pack_->set_221_test_mode(2));
+  pack_->update_values();
+  EXPECT_EQ(pack_->get_221_commanded_mode(), 2);
+  EXPECT_EQ(pack_->get_221_charge_block_mode(), 2);
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 0u);
+
+  // Back to Drive: still commanded Conditioning until the next update_values(), so charging stays off ...
+  ASSERT_TRUE(pack_->set_221_test_mode(0));
+  EXPECT_EQ(pack_->get_221_charge_block_mode(), 2);
+  // ... and is restored once Drive is commanded.
+  pack_->update_values();
+  EXPECT_EQ(pack_->get_221_commanded_mode(), 0);
+  EXPECT_EQ(pack_->get_221_charge_block_mode(), 0);
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, kChargeW);
+  EXPECT_EQ(datalayer.battery.status.max_discharge_power_W, discharge_W);
+}
+
+TEST_F(Tesla221ModeTest, ChargeLimitStaysZeroWhileBalancingInAccessory) {
+  datalayer.battery.status.override_charge_power_W = 5000;
+  const bool saved_balancing = datalayer.battery_settings.user_requests_balancing;
+  datalayer.battery_settings.user_requests_balancing = true;
+  ASSERT_TRUE(pack_->set_221_test_mode(1));
+  pack_->update_values();
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 0u);
+  datalayer.battery_settings.user_requests_balancing = saved_balancing;
+}
+
+TEST_F(Tesla221ModeTest, ChargeLimitIsZeroDuringShutdownAccessoryWithDriveSelected) {
+  constexpr uint32_t kChargeW = 5000;
+  datalayer.battery.status.override_charge_power_W = kChargeW;
+  pack_->update_values();
+  ASSERT_EQ(pack_->get_221_test_mode(), 0);
+
+  datalayer.system.info.equipment_stop_active = true;
+  pack_->update_values();
+  ASSERT_EQ(pack_->get_221_commanded_mode(), 1);  // shutdown ACCESSORY
+  EXPECT_EQ(pack_->get_221_charge_block_mode(), 1);
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 0u);
+
+  datalayer.system.info.equipment_stop_active = false;
+  pack_->update_values();
+  ASSERT_EQ(pack_->get_221_commanded_mode(), 0);
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, kChargeW);
+}

@@ -1136,6 +1136,12 @@ void TeslaBattery::
 
   logging.printf("HV: %.2f V, 12V: %.2f V, 12V current: %.2f A.\n", (battery_dcdcHvBusVolt * 0.1),
                  (battery_dcdcLvBusVolt * 0.01), (battery_dcdcLvOutputCurrent * 0.1));
+
+  // 0x221 mode test safety guardrail: no charging (0 W) in Accessory or Conditioning, to avoid charging while the
+  // Tesla BMS is in SUPPORT. Applied last so the balancing float power cannot re-enable charging. Discharge unchanged.
+  if (get_221_charge_block_mode() != 0) {
+    datalayer_battery->status.max_charge_power_W = 0;
+  }
 }
 
 // 0x3B2 BMS_log2 mux 0: pack CAC (0.1 Ah) and min/max brick IDs (ID - 1). B was verified on a 2024.8.9+ pack, A not.
@@ -2541,6 +2547,22 @@ bool TeslaBattery::set_221_test_mode(uint8_t mode) {
 uint8_t TeslaBattery::get_221_test_mode() {
   const uint8_t mode = test_221_mode.load(std::memory_order_relaxed);
   return mode == ACCESSORY ? 1 : (mode == CONDITIONING ? 2 : 0);
+}
+
+uint8_t TeslaBattery::get_221_charge_block_mode() {
+  if (!supports_221_mode_test()) {
+    return 0;
+  }
+  // Charging is disabled while Accessory or Conditioning is selected (applied on the next update_values()) or
+  // currently commanded on 0x221, e.g. the shutdown ACCESSORY step. Normal charging needs Drive both selected and active.
+  const uint8_t selected = test_221_mode.load(std::memory_order_relaxed);
+  if (selected == ACCESSORY || vehicleState == ACCESSORY) {
+    return 1;
+  }
+  if (selected == CONDITIONING || vehicleState == CONDITIONING) {
+    return 2;
+  }
+  return 0;
 }
 
 uint8_t TeslaBattery::get_221_commanded_mode() {

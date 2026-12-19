@@ -101,6 +101,7 @@ class TeslaBattery : public CanBattery {
   bool set_221_test_mode(uint8_t mode) override;
   uint8_t get_221_test_mode() override;
   uint8_t get_221_commanded_mode() override;
+  uint8_t get_221_charge_block_mode() override;
   uint8_t get_tesla_bms_hv_state() override { return BMS_hvState; }
   uint8_t get_tesla_bms_state() override { return BMS_state; }
   uint8_t get_tesla_bms_contactor_state() override { return BMS_contactorState; }

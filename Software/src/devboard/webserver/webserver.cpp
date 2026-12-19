@@ -2009,8 +2009,10 @@ static bool render_live(CheckedHtml& content) {
                                  !datalayer.system.status.inverter_allows_contactor_closing;
       char t221_state[240];
       snprintf(t221_state, sizeof(t221_state),
-               "<i id='T221' hidden data-s='%u' data-c='%u' data-d='%d' data-h='%s' data-m='%s' data-k='%s'></i>",
+               "<i id='T221' hidden data-s='%u' data-c='%u' data-d='%d' data-x='%u' data-h='%s' data-m='%s' "
+               "data-k='%s'></i>",
                t221->get_221_test_mode(), t221->get_221_commanded_mode(), t221_shutdown ? 1 : 0,
+               t221->get_221_charge_block_mode(),
                tesla_ui_label(tesla_name(hv_states, 7, t221->get_tesla_bms_hv_state())).c_str(),
                tesla_ui_label(tesla_name(bms_states, 11, t221->get_tesla_bms_state())).c_str(),
                tesla_ui_label(tesla_name(contactor_states, 7, t221->get_tesla_bms_contactor_state())).c_str());
@@ -2548,10 +2550,11 @@ fetch('https://api.github.com/repos/dalathegreat/Battery-Emulator/releases/lates
    page does without COMMON_JAVASCRIPT: its reboot() would navigate away after a fixed delay. */
 static const char main_page_end[] =
     R"html(<br/><button id='E0' hidden style="background:red;color:white;cursor:pointer;" onclick="if(confirm('This action will attempt to open contactors on the battery. Are you sure?')) { estop(true); }">Open Contactors</button><button id='E1' hidden style="background:green;color:white;cursor:pointer;" onclick="if(confirm('This action will attempt to close contactors and enable power transfer. Are you sure?')) { estop(false); }">Close Contactors</button><br/>
-<div id='T221box' hidden style="background-color:#333;padding:10px;margin-bottom:10px;border-radius:50px;text-align:center"><h4>Tesla Mode</h4>
-<h4 style="color:#aaa;font-weight:normal;font-size:.85em;margin-bottom:.2em">Command pack to set state to:</h4>
+<style>.t221-sel{background-color:#F5CC00!important;color:#111!important;font-weight:bold}</style><div id='T221box' hidden style="background-color:#333;padding:10px;margin-bottom:10px;border-radius:50px;text-align:center"><h4>Tesla Mode</h4>
+<h4 style="color:#aaa;font-weight:normal;font-size:.85em;margin-bottom:.2em">Commanding pack to set state to:</h4>
 <div style="display:flex;flex-wrap:nowrap;justify-content:center;gap:6px"><button id='T221B0' style="padding:8px 10px;margin:0;font-size:14px;white-space:nowrap" onclick="send('/tesla221Mode?value=0')">Drive</button><button id='T221B1' style="padding:8px 10px;margin:0;font-size:14px;white-space:nowrap" onclick="send('/tesla221Mode?value=1')">Accessory</button><button id='T221B2' style="padding:8px 10px;margin:0;font-size:14px;white-space:nowrap" onclick="send('/tesla221Mode?value=2')">Conditioning</button></div>
 <h4 id='T221st' hidden style="color:#bbb;font-weight:normal;font-size:.9em"></h4>
+<h4 id='T221chg' hidden style="color:#F5CC00;font-weight:normal;font-size:.9em"></h4>
 <h4 style="color:#aaa;font-weight:normal;font-size:.85em;margin-bottom:0">Pack is reporting:</h4>
 <h4 style="margin-top:.2em">HV state: <span id='T221hv'></span></h4>
 <h4>BMS state: <span id='T221bms'></span></h4>
@@ -2574,9 +2577,10 @@ function state(){var s=g('S'),u=g('utc');if(u){O=u.getAttribute('data-t')*1000-n
 I=s.getAttribute('data-i')||I;g('P0').hidden=p;g('P1').hidden=!p;g('E0').hidden=e;g('E1').hidden=!e;return s.getAttribute('data-b')}
 function t221(){var t=g('T221'),x=g('T221box');if(!x)return;x.hidden=!t;if(!t)return;
 var m=+t.getAttribute('data-s'),c=+t.getAttribute('data-c'),d=t.getAttribute('data-d')=='1',n=['Drive','Accessory','Conditioning'],st=g('T221st'),msg='';
-for(var i=0;i<3;i++){var b=g('T221B'+i),a=i==m&&c!=m&&!(c==3||c==4||(d&&c==1))&&m<3;b.style.backgroundColor=a?'#F5CC00':'';b.style.color=a?'#111':'';b.style.fontWeight=a?'bold':''}
+for(var i=0;i<3;i++){var b=g('T221B'+i);if(i==c)b.classList.add('t221-sel');else b.classList.remove('t221-sel')}
 if(c!=m){msg=c==3?'Shutdown: Going down':c==4?'Shutdown: Off':d&&c==1?'Shutdown: Accessory':m<3?'Applying '+n[m]+'\u2026':''}
 st.textContent=msg;st.hidden=!msg;
+var cg=g('T221chg'),cb=+t.getAttribute('data-x');if(cg){cg.textContent=cb==1?'Charging disabled (0 A) in Accessory':cb==2?'Charging disabled (0 A) in Conditioning':'';cg.hidden=!cg.textContent}
 g('T221hv').textContent=t.getAttribute('data-h');var bm=t.getAttribute('data-m');g('T221bms').textContent=bm=='Support'?'Support (Accessory or Conditioning)':bm=='FEIM'?'FEIM (periodic isolation check)':bm;g('T221ct').textContent=t.getAttribute('data-k')}
 function later(ms){clearTimeout(T);Z=+new Date+ms;T=setTimeout(tick,ms)}
 function tick(){clearTimeout(T);Z=0;if(document.hidden||X)return;if(Q){Q=2;return}
