@@ -86,7 +86,7 @@ void KiaHyundaiHybridBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
     case 0x5AE:
       datalayer.battery.status.CAN_battery_still_alive = CAN_STILL_ALIVE;
 
-      interlock_missing = (bool)(rx_frame.data.u8[1] & 0x02) >> 1;
+      interlock_missing = (rx_frame.data.u8[1] & 0x02) != 0;
       break;
     case 0x5AF:
       break;
