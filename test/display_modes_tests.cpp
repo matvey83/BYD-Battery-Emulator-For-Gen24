@@ -29,20 +29,164 @@ TEST(DisplayModeTests, KnownValuesRoundTrip) {
   EXPECT_EQ(display_mode_from_raw(3), DisplayMode::Cycle);
 }
 
-TEST(DisplayCycleTests, PagesAdvanceEveryFiveSeconds) {
+TEST(DisplayCycleTests, StatusStaysForOneRoundOfItsPages) {
   EXPECT_EQ(DISPLAY_CYCLE_PAGE_MS, 5000u);
-  EXPECT_EQ(display_cycle_page(0), DisplayMode::Status);
-  EXPECT_EQ(display_cycle_page(DISPLAY_CYCLE_PAGE_MS - 1), DisplayMode::Status);
-  EXPECT_EQ(display_cycle_page(DISPLAY_CYCLE_PAGE_MS), DisplayMode::Health);
-  EXPECT_EQ(display_cycle_page(DISPLAY_CYCLE_PAGE_MS * 2 - 1), DisplayMode::Health);
-  EXPECT_EQ(display_cycle_page(DISPLAY_CYCLE_PAGE_MS * 2), DisplayMode::CellBars);
-  EXPECT_EQ(display_cycle_page(DISPLAY_CYCLE_PAGE_MS * 3 - 1), DisplayMode::CellBars);
-  EXPECT_EQ(display_cycle_page(DISPLAY_CYCLE_PAGE_MS * 3), DisplayMode::Status);
-  EXPECT_EQ(display_cycle_page(DISPLAY_CYCLE_PAGE_MS * 4), DisplayMode::Health);
+  const uint32_t status_ms = status_dwell_ms(1);
+  ASSERT_EQ(status_ms, 12000u);
+  EXPECT_EQ(display_cycle_page(0, status_ms), DisplayMode::Status);
+  EXPECT_EQ(display_cycle_page(status_ms - 1, status_ms), DisplayMode::Status);
+  EXPECT_EQ(display_cycle_page(status_ms, status_ms), DisplayMode::Health);
+  EXPECT_EQ(display_cycle_page(status_ms + DISPLAY_CYCLE_PAGE_MS - 1, status_ms), DisplayMode::Health);
+  EXPECT_EQ(display_cycle_page(status_ms + DISPLAY_CYCLE_PAGE_MS, status_ms), DisplayMode::CellBars);
+  EXPECT_EQ(display_cycle_page(status_ms + DISPLAY_CYCLE_PAGE_MS * 2 - 1, status_ms), DisplayMode::CellBars);
+  EXPECT_EQ(display_cycle_page(status_ms + DISPLAY_CYCLE_PAGE_MS * 2, status_ms), DisplayMode::Status);
+  EXPECT_EQ(display_cycle_page(status_ms * 2 + DISPLAY_CYCLE_PAGE_MS * 2, status_ms), DisplayMode::Health);
+}
 
-  // A large elapsed value stays on the same three-page ring.
-  const uint32_t near_wrap = 0xFFFFF000u;
-  EXPECT_EQ(display_cycle_page(near_wrap), display_cycle_page(near_wrap % (DISPLAY_CYCLE_PAGE_MS * 3)));
+TEST(DisplayCycleTests, StatusTimeGrowsWithThePackCount) {
+  EXPECT_EQ(status_dwell_ms(0), 12000u);
+  EXPECT_EQ(status_dwell_ms(1), 12000u);
+  EXPECT_EQ(status_dwell_ms(2), 21000u);
+  EXPECT_EQ(status_dwell_ms(3), 30000u);
+
+  const uint32_t two = status_dwell_ms(2);
+  EXPECT_EQ(display_cycle_page(two - 1, two), DisplayMode::Status);
+  EXPECT_EQ(display_cycle_page(two, two), DisplayMode::Health);
+  EXPECT_EQ(display_cycle_page(two + DISPLAY_CYCLE_PAGE_MS, two), DisplayMode::CellBars);
+}
+
+TEST(StatusPageTests, OneBatteryShowsEachPageThenTheLimits) {
+  const StatusPage expected[] = {StatusPage::VoltageEnergy, StatusPage::CellRange, StatusPage::Temperature,
+                                 StatusPage::Limits};
+  for (uint32_t i = 0; i < 4; i++) {
+    const StatusSlot first = status_page_slot(i * STATUS_PAGE_MS, 1);
+    const StatusSlot last = status_page_slot((i + 1) * STATUS_PAGE_MS - 1, 1);
+    EXPECT_EQ(first.page, expected[i]) << i;
+    EXPECT_EQ(last.page, expected[i]) << i;
+    EXPECT_EQ(first.battery, 0) << i;
+  }
+  EXPECT_EQ(status_page_slot(4 * STATUS_PAGE_MS, 1).page, StatusPage::VoltageEnergy);
+}
+
+TEST(StatusPageTests, PacksTakeTurnsAndLimitsComeOnce) {
+  struct {
+    StatusPage page;
+    uint8_t battery;
+  } expected[] = {
+      {StatusPage::VoltageEnergy, 0}, {StatusPage::VoltageEnergy, 1}, {StatusPage::CellRange, 0},
+      {StatusPage::CellRange, 1},     {StatusPage::Temperature, 0},   {StatusPage::Temperature, 1},
+      {StatusPage::Limits, 0},
+  };
+  for (uint32_t i = 0; i < 7; i++) {
+    const StatusSlot slot = status_page_slot(i * STATUS_PAGE_MS + 1500, 2);
+    EXPECT_EQ(slot.page, expected[i].page) << i;
+    EXPECT_EQ(slot.battery, expected[i].battery) << i;
+  }
+  EXPECT_EQ(status_page_slot(7 * STATUS_PAGE_MS, 2).page, StatusPage::VoltageEnergy);
+
+  // Three packs: limits is the tenth and last page of the round.
+  EXPECT_EQ(status_page_slot(8 * STATUS_PAGE_MS, 3).page, StatusPage::Temperature);
+  EXPECT_EQ(status_page_slot(8 * STATUS_PAGE_MS, 3).battery, 2);
+  EXPECT_EQ(status_page_slot(9 * STATUS_PAGE_MS, 3).page, StatusPage::Limits);
+  EXPECT_EQ(status_page_slot(10 * STATUS_PAGE_MS, 3).page, StatusPage::VoltageEnergy);
+}
+
+TEST(StatusFormatTests, PowerRowFormatting) {
+  struct {
+    int16_t current_dA;
+    int32_t power_W;
+    bool several;
+    const char* expected;
+  } cases[] = {
+      {123, 4850, false, " +12.3A  +4850W"},
+      {305, 11250, false, " +30.5A +11250W"},
+      {-123, -4850, false, " -12.3A  -4850W"},
+      {0, 0, false, " 0.0A        0W"},
+      {5, 3, false, " +0.5A      +3W"},
+      {-999, -99999, false, " -99.9A -99999W"},
+      {-1234, -9999, false, " -123.4A -9999W"},
+      {-1234, -100499, false, " -123.4A -100kW"},
+      {-1234, -12500, false, " -123A  -12500W"},
+      {32767, 2147483647, false, " +999A   +999kW"},
+      {-32768, -2147483647 - 1, false, " -999A   -999kW"},
+      {123, 4850, true, "  +12.3A +4850W"},
+      {999, 9999, true, "  +99.9A +9999W"},
+      {0, 0, true, "  0.0A       0W"},
+      {-876, -12500, true, "  -87.6A  -13kW"},
+      {4, -10000, true, "  +0.4A   -10kW"},
+      {-1234, -45000, true, "  -123.4A -45kW"},
+      {-1234, -999, true, "  -123.4A -999W"},
+      {-1234, -9999, true, "  -123A  -9999W"},
+      {-32768, 2147483647, true, "  -999A  +999kW"},
+  };
+  char field[STATUS_FIELD_COLS + 1];
+  for (const auto& c : cases) {
+    format_power_row(field, c.current_dA, c.power_W, c.several);
+    EXPECT_STREQ(field, c.expected) << c.current_dA << "dA " << c.power_W << "W several=" << c.several;
+  }
+}
+
+TEST(StatusFormatTests, PackLabelBoxAndDigits) {
+  for (uint8_t digit = 0; digit < 10; digit++) {
+    uint8_t px[PACK_LABEL_PX];
+    pack_label_columns(px, digit);
+    EXPECT_EQ(px[0], 0x7F) << (int)digit;
+    EXPECT_EQ(px[6], 0x7F) << (int)digit;
+    int dark = 0;
+    for (size_t i = 0; i < 7; i++) {
+      EXPECT_TRUE(px[i] & 0x01) << (int)digit << " col " << i;
+      EXPECT_TRUE(px[i] & 0x40) << (int)digit << " col " << i;
+      EXPECT_FALSE(px[i] & 0x80) << (int)digit << " col " << i;
+      for (int bit = 1; bit < 6; bit++) {
+        dark += !(px[i] & (1 << bit));
+      }
+    }
+    EXPECT_GT(dark, 0) << (int)digit;
+    for (size_t i = 7; i < PACK_LABEL_PX; i++) {
+      EXPECT_EQ(px[i], 0x00) << (int)digit << " col " << i;
+    }
+    for (uint8_t other = digit + 1; other < 10; other++) {
+      EXPECT_NE(memcmp(PACK_DIGITS_5X5[digit], PACK_DIGITS_5X5[other], 5), 0) << (int)digit << " vs " << (int)other;
+    }
+  }
+  uint8_t px[PACK_LABEL_PX];
+  pack_label_columns(px, 1);
+  const uint8_t expected[PACK_LABEL_PX] = {0x7F, 0x7F, 0x5B, 0x41, 0x5F, 0x7F, 0x7F, 0, 0, 0, 0, 0};
+  EXPECT_EQ(memcmp(px, expected, PACK_LABEL_PX), 0);
+}
+
+TEST(StatusFormatTests, CellRangeFormatting) {
+  struct {
+    uint16_t min_mV;
+    uint16_t max_mV;
+    const char* expected;
+  } cases[] = {
+      {3912, 3924, "3912-3924 12mV "}, {3812, 3924, "3812-3924 112m "},  {2900, 3924, "2900-3924 1024m"},
+      {3900, 3999, "3900-3999 99mV "}, {3900, 4000, "3900-4000 100m "},  {3700, 3700, "3700-3700 0mV  "},
+      {1000, 9999, "1000-9999 8999m"}, {0, 0, "--             "},        {0, 3924, "--             "},
+      {3924, 3912, "--             "}, {3900, 10000, "--             "},
+  };
+  char field[STATUS_FIELD_COLS + 1];
+  for (const auto& c : cases) {
+    format_cell_range(field, c.min_mV, c.max_mV);
+    EXPECT_STREQ(field, c.expected) << c.min_mV << "-" << c.max_mV;
+  }
+}
+
+TEST(StatusFormatTests, LimitsFormatting) {
+  struct {
+    uint16_t charge_dA;
+    uint16_t discharge_dA;
+    const char* expected;
+  } cases[] = {
+      {300, 300, "Chg:30A Dis:30A"}, {300, 1500, "Chg:30A Dis150A"}, {1500, 1500, "Chg150A Dis150A"},
+      {0, 50, "Chg: 0A Dis: 5A"},    {994, 995, "Chg:99A Dis100A"},  {9994, 65535, "Chg999A Dis999A"},
+  };
+  char field[STATUS_FIELD_COLS + 1];
+  for (const auto& c : cases) {
+    format_limits(field, c.charge_dA, c.discharge_dA);
+    EXPECT_STREQ(field, c.expected) << c.charge_dA << "/" << c.discharge_dA;
+  }
 }
 
 TEST(HealthFormatTests, HalfUpBoundaries) {
