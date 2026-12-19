@@ -121,7 +121,7 @@ void BYDBatteryBoxBattery::update_values() {
 void BYDBatteryBoxBattery::transmit_can(unsigned long currentMillis) {
 
   // Send 10s message
-  if (currentMillis - previousMillis10s < INTERVAL_10_S) {
+  if (currentMillis - previousMillis10s >= INTERVAL_10_S) {
     previousMillis10s = currentMillis;
 
     //TODO: Map 0x091 if needed. It contains voltage/current/temp
@@ -135,7 +135,7 @@ void BYDBatteryBoxBattery::transmit_can(unsigned long currentMillis) {
   }
 
   // Send 60s message
-  if (currentMillis - previousMillis60s < INTERVAL_60_S) {
+  if (currentMillis - previousMillis60s >= INTERVAL_60_S) {
     previousMillis60s = currentMillis;
 
     if (!we_have_identified_battery) {
