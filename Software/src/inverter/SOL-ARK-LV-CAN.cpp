@@ -89,6 +89,13 @@ void SolArkLvInverter::update_values() {
     SOLARK_35C.data.u8[0] = 0xA0;  // enable charing, set charge immediately
   else if (datalayer.aggregate.real_soc >= datalayer.battery_settings.max_percentage)
     SOLARK_35C.data.u8[0] = 0x40;  // enable discharging only
+  // No charge enable or force charge request with a 0 A charge limit (cold or full pack), same for discharge
+  if (datalayer.aggregate.max_charge_current_dA == 0) {
+    SOLARK_35C.data.u8[0] &= ~0xA0;
+  }
+  if (datalayer.aggregate.max_discharge_current_dA == 0) {
+    SOLARK_35C.data.u8[0] &= ~0x40;
+  }
 
   // SOLARK_35E is pre-filled with the manufacturer name (BAT-EMU)
 }

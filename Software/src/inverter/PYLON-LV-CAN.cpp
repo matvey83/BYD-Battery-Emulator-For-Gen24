@@ -113,6 +113,13 @@ void PylonLvInverter::update_values() {
     PYLON_35C.data.u8[0] = 0x80;  // enable charing
   else if (datalayer.aggregate.real_soc >= datalayer.battery_settings.max_percentage)
     PYLON_35C.data.u8[0] = 0x40;  // enable discharging only
+  // No charge enable or force charge request with a 0 A charge limit (cold or full pack), same for discharge
+  if (datalayer.aggregate.max_charge_current_dA == 0) {
+    PYLON_35C.data.u8[0] &= ~0xA0;
+  }
+  if (datalayer.aggregate.max_discharge_current_dA == 0) {
+    PYLON_35C.data.u8[0] &= ~0x40;
+  }
 
   if ((PYLON_35C.data.u8[0] & 0x80) == 0) {
     // set max charge current to 0 when charging is disabled
