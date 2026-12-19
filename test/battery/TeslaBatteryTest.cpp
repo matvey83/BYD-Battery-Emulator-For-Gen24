@@ -1797,34 +1797,39 @@ TEST_F(TeslaModuleGroupingDriverTest, Tesla3YFromCanFrames) {
   struct Case {
     uint16_t chassis;
     uint8_t last_mux;
-    bool short_last;
+    uint8_t last_flags;
     uint16_t energy_x10;
     uint8_t cells;
     GroupingSizes sizes;
   };
   const std::vector<Case> cases = {
-      {2, 31, false, 0, 96, {}},
-      {2, 31, false, 821, 96, kGroupingLR},
-      {3, 31, false, 821, 96, kGroupingLR},
-      {2, 31, false, 620, 96, kGroupingLR},
-      {2, 31, false, 500, 96, kGroupingSR},
-      {2, 31, false, 1023, 96, {}},
-      {2, 35, true, 0, 106, {25, 28, 28, 25}},
-      {2, 35, false, 0, 108, {26, 28, 28, 26}},
-      {2, 36, true, 0, 109, {}},
-      {2, 36, false, 0, 111, {}},
-      {0, 31, false, 821, 96, {}},
-      {1, 35, false, 821, 108, {}},
+      {2, 31, 0x2A, 0, 96, {}},
+      {2, 31, 0x2A, 821, 96, kGroupingLR},
+      {3, 31, 0x2A, 821, 96, kGroupingLR},
+      {2, 31, 0x2A, 620, 96, kGroupingLR},
+      {2, 31, 0x2A, 500, 96, kGroupingSR},
+      {2, 31, 0x2A, 1023, 96, {}},
+      {2, 35, 0x02, 0, 106, {25, 28, 28, 25}},
+      {2, 35, 0x2A, 0, 108, {26, 28, 28, 26}},
+      {2, 36, 0x02, 0, 109, {}},
+      {2, 36, 0x2A, 0, 111, {}},
+      {0, 31, 0x2A, 821, 96, {}},
+      {1, 35, 0x2A, 821, 108, {}},
+      {0, 36, 0x0A, 0, 110, GroupingSizes(5, 22)},
+      {1, 36, 0x0A, 821, 110, GroupingSizes(5, 22)},
+      {2, 36, 0x0A, 0, 110, {}},
+      {0, 35, 0x0A, 0, 0, {}},
   };
   for (const Case& c : cases) {
     SCOPED_TRACE(testing::Message() << "chassis " << c.chassis << ", " << int(c.cells) << " bricks, " << c.energy_x10);
     user_selected_tesla_GTW_chassisType = c.chassis;
+    datalayer.battery.info.number_of_cells = 0;
     TeslaBattery pack;
     pack.setup();
-    for (uint8_t mux = 0; mux < c.last_mux || (mux == c.last_mux && !c.short_last); mux++) {
+    for (uint8_t mux = 0; mux < c.last_mux || (mux == c.last_mux && c.last_flags == 0x2A); mux++) {
       pack.handle_incoming_can_frame(BrickFrame(mux, 0x2A));
     }
-    pack.handle_incoming_can_frame(c.short_last ? BrickFrame(c.last_mux, 0x02) : BrickFrame(0, 0x2A));
+    pack.handle_incoming_can_frame(c.last_flags == 0x2A ? BrickFrame(0, 0x2A) : BrickFrame(c.last_mux, c.last_flags));
     if (c.energy_x10) {
       pack.handle_incoming_can_frame(EnergyWhenNewFrame(c.energy_x10));
     }
@@ -1832,6 +1837,47 @@ TEST_F(TeslaModuleGroupingDriverTest, Tesla3YFromCanFrames) {
     EXPECT_EQ(datalayer.battery.info.number_of_cells, c.cells);
     EXPECT_EQ(CurrentGrouping(), c.sizes);
   }
+}
+
+TEST_F(TeslaModuleGroupingDriverTest, TeslaBrickVoltageFrames) {
+  auto frame = [](uint8_t mux, uint8_t flags, uint16_t a, uint16_t b, uint16_t c) {
+    CAN_frame f = BrickFrame(mux, flags);
+    const uint16_t raw[3] = {a, b, c};
+    for (int i = 0; i < 3; i++) {
+      f.data.u8[2 + 2 * i] = raw[i] & 0xFF;
+      f.data.u8[3 + 2 * i] = raw[i] >> 8;
+    }
+    return f;
+  };
+  auto& mV = datalayer.battery.status.cell_voltages_mV;
+  for (auto& v : mV) {
+    v = 0;
+  }
+  user_selected_tesla_GTW_chassisType = 0;
+  TeslaBattery pack;
+  pack.setup();
+  pack.handle_incoming_can_frame(frame(5, 0x2A, 36000, 36010, 36020));
+  EXPECT_EQ(mV[15], 3600);
+  EXPECT_EQ(mV[16], 3601);
+  EXPECT_EQ(mV[17], 3602);
+  pack.handle_incoming_can_frame(frame(35, 0x02, 37000, 37010, 37020));
+  EXPECT_EQ(mV[105], 3700);
+  EXPECT_EQ(mV[106], 0);
+  EXPECT_EQ(datalayer.battery.info.number_of_cells, 106);
+  for (uint8_t flags : {0x00, 0x08, 0x0B, 0x2B, 0xFF}) {
+    pack.handle_incoming_can_frame(frame(36, flags, 38000, 38010, 38020));
+  }
+  pack.handle_incoming_can_frame(frame(35, 0x0A, 38000, 38010, 38020));
+  EXPECT_EQ(mV[106], 0);
+  EXPECT_EQ(mV[108], 0);
+  EXPECT_EQ(datalayer.battery.info.number_of_cells, 106);
+  pack.handle_incoming_can_frame(frame(36, 0x0A, 39000, 39010, 39020));
+  pack.update_values();
+  EXPECT_EQ(mV[108], 3900);
+  EXPECT_EQ(mV[109], 3901);
+  EXPECT_EQ(mV[110], 0);
+  EXPECT_EQ(datalayer.battery.info.number_of_cells, 110);
+  EXPECT_EQ(CurrentGrouping(), GroupingSizes(5, 22));
 }
 
 TEST_F(TeslaModuleGroupingDriverTest, Tesla3YGroupsAtFirstWrapWhenStartedMidSequence) {
