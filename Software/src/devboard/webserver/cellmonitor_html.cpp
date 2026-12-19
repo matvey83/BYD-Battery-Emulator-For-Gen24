@@ -158,7 +158,8 @@ q=v?' Last rest ('+h(w)+'): '+L[v].replace('Balancing: ','').toLowerCase()+'.':'
 // No balancing reported, and the cells shown are within 10 mV while the highest cell is in the voltage
 // window detection runs in (not VoltageTooLow, which keeps its hysteresis): nothing to balance
 e=ph!=4&&(v==2||v==3&&r==2)&&(c||ph!=2&&ph!=3);
-return e&&sp<=10?['No balancing needed',O[2],u[2]]:u},
+// When replaced, the line under the badge drops 'too close to tell', which would contradict the badge
+return e&&sp<=10?['No balancing needed',O[2],r==2?u[2].replace(x,''):u[2]]:u},
 
 draw=j=>{
 d=j.d;b=j.b;G.textContent=C.textContent='';
