@@ -526,6 +526,8 @@ void TeslaBattery::
 
   datalayer_battery->status.cell_min_voltage_mV = battery_cell_min_v;
 
+  update_module_grouping();
+
   /* Value mapping is completed. Start to check all safeties */
 
   //12V battery too low for contactor operation. Inform user via Event
@@ -1667,12 +1669,10 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
           // web page group the bars a scan earlier.
           if (mux_zero_counter == 1u && mux_first != 0u && mux_max != 0u) {
             provisional_bricks = 2 + 3 * mux_max + 1;
-            update_module_grouping();
           }
           if (mux_zero_counter >= 2u && mux_max != mux_max_counted) {
             mux_max_counted = mux_max;
             datalayer_battery->info.number_of_cells = 2 + 3 * mux_max + 1;
-            update_module_grouping();
           }
         }
       } else if (rx_frame.data.u8[1] == 0x02)  // final, partial frame: only 1 cell voltage present
@@ -1682,7 +1682,6 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
 
         // This is always the last frame in the sequence, so total cells = mux*3 + 1
         datalayer_battery->info.number_of_cells = mux * 3 + 1;
-        update_module_grouping();
       }
       break;
     case 0x2d2:  //BMSVAlimits:  (tesla-m3-pack-findings fw 2019.20.4.2 names 0x2D2 = BMS_driveLimits)
@@ -1727,7 +1726,6 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
           battery_beginning_of_life_source = SohReferenceLegacyFw;
         }
       }
-      update_module_grouping();  // 0x292 can supply the capacity when new used for grouping
       battery_soc_min = (((rx_frame.data.u8[1] & 0x03) << 8) | rx_frame.data.u8[0]);  //0|10@1+ (0.1,0) [0|102.3] "%"
       battery_soc_ui_raw =
           (((rx_frame.data.u8[2] & 0x0F) << 6) | ((rx_frame.data.u8[1] & 0xFC) >> 2));  //10|10@1+ (0.1,0) [0|102.3] "%"
@@ -1759,7 +1757,6 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
           battery_beginning_of_life = new_fw_bol_x10;
           battery_beginning_of_life_source = SohReferenceNewFw;
         }
-        update_module_grouping();
       }
       if (mux == 0) {
         battery_reservedConfig =
@@ -3097,7 +3094,7 @@ void TeslaBattery::printFaultCodesPcsCp() {
 }
 
 void TeslaBattery::setup(void) {  // Performs one time setup at startup
-  update_module_grouping();
+  datalayer_battery->info.module_grouping = ModuleGrouping();
 
   if (allows_contactor_closing) {
     *allows_contactor_closing = true;

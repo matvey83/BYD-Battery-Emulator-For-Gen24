@@ -144,12 +144,12 @@ class TeslaBattery : public CanBattery {
   // Used only when the pack reports no plausible capacity when new (0x392/0x292, legacy S/X packs report none).
   uint32_t fallback_total_capacity_Wh = 0;
 
-  // Call whenever number_of_cells or capacity-when-new changes. Display-only.
+  // Display-only: refresh bricks-per-module layout in update_values() (1 Hz).
   void update_module_grouping() {
     const uint16_t bricks =
         datalayer_battery->info.number_of_cells ? datalayer_battery->info.number_of_cells : provisional_bricks;
     datalayer_battery->info.module_grouping =
-        tesla_module_grouping(TeslaPackFamily::Model3YClass, bricks,
+        tesla_module_grouping(bricks,
                               user_selected_tesla_GTW_chassisType <= 1,  // 0 Model S, 1 Model X
                               grouping_energy_when_new_x10());
   }
