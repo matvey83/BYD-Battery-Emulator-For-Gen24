@@ -541,11 +541,12 @@ int scroll_x = 0;
 static void print_events(int row, int count) {
   char buf[22];
 
-  // Collect all events
+  // Collect the events that are still active, plus the reset cause
   order_events.clear();
   for (int i = 0; i < EVENT_NOF_EVENTS; i++) {
     auto event_pointer = get_event_pointer((EVENTS_ENUM_TYPE)i);
-    if (event_pointer->occurences > 0 && event_pointer->level > EVENT_LEVEL_INFO) {
+    // Reset causes are set once at boot and never cleared, so they stay listed
+    if (event_pointer->level > EVENT_LEVEL_INFO && is_event_active(event_pointer)) {
       order_events.push_back({static_cast<EVENTS_ENUM_TYPE>(i), event_pointer});
     }
   }

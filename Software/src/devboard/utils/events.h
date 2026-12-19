@@ -371,4 +371,33 @@ uint8_t event_battery_number(EVENTS_ENUM_TYPE event);
 bool compareEventsByTimestampAsc(const EventData& a, const EventData& b);
 bool compareEventsByTimestampDesc(const EventData& a, const EventData& b);
 
+// True while the event is active or latched; a missing event is not active.
+inline bool is_event_active(const EVENTS_STRUCT_TYPE* event) {
+  return event != nullptr && (event->state == EVENT_STATE_ACTIVE || event->state == EVENT_STATE_ACTIVE_LATCHED);
+}
+
+// Active (or latched) events first, then newest first within the active and the past events.
+inline bool compareEventsActiveFirst(const EventData& a, const EventData& b) {
+  const bool a_active = is_event_active(a.event_pointer);
+  if (a_active != is_event_active(b.event_pointer)) {
+    return a_active;
+  }
+  return a.event_pointer->timestamp > b.event_pointer->timestamp;
+}
+
+// Mixes one occurred event into the web Events page version (FNV-1a). The state is included so
+// the page refreshes when an event clears or becomes active again without other changes.
+inline uint32_t mix_event_into_version(uint32_t hash, uint32_t index, const EVENTS_STRUCT_TYPE* event) {
+  const uint32_t fields[] = {index,
+                             event->occurences,
+                             (uint32_t)event->timestamp,
+                             (uint32_t)(event->timestamp >> 32),
+                             (uint16_t)event->data,
+                             (uint32_t)event->state};
+  for (uint32_t field : fields) {
+    hash = (hash ^ field) * 16777619u;
+  }
+  return hash;
+}
+
 #endif  // __MYTIMER_H__
