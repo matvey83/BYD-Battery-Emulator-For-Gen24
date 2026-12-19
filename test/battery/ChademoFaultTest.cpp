@@ -16,6 +16,8 @@ float twenty() {  // Current still flowing, so a stop stays in CHADEMO_STOP inst
 uint8_t state_after_x102(uint8_t fault_bits, uint8_t status_bits) {
   get_measured_current_ptr = twenty;
   get_measured_voltage_ptr = twenty;
+  datalayer_extended.chademo.UserRequestRestart = false;  // Left over by other suites, it would restart to idle
+  datalayer_extended.chademo.UserRequestStop = false;
   ChademoBattery battery;
   CAN_frame x102 = {.DLC = 8, .ID = 0x102, .data = {2, 0x90, 0x01, 10, fault_bits, status_bits, 50, 0}};
   battery.handle_incoming_can_frame(x102);
