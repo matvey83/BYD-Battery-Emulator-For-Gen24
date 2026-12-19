@@ -1558,3 +1558,249 @@ TEST_F(TeslaBatteryTest, HtmlStringLookupsStayInsideTheTable) {
   EXPECT_NE(DetailPage(*pack_).find("<h4>BMS State: UNKNOWN</h4>"), std::string::npos);
   memset(&t, 0, sizeof(t));
 }
+
+namespace {
+
+using GroupingSizes = std::vector<uint8_t>;
+const GroupingSizes kGroupingLR = {23, 25, 25, 23};
+const GroupingSizes kGroupingSR = {24, 24, 24, 24};
+
+GroupingSizes CurrentGrouping() {
+  const ModuleGrouping& g = datalayer.battery.info.module_grouping;
+  return GroupingSizes(g.bricks_in_module, g.bricks_in_module + g.module_count);
+}
+
+CAN_frame EnergyWhenNewFrame(uint16_t energy_x10) {
+  CAN_frame frame = {};
+  frame.ID = 0x392;
+  frame.DLC = 8;
+  frame.data.u8[0] = 1;
+  frame.data.u8[5] = energy_x10 & 0xFF;
+  frame.data.u8[6] = (energy_x10 >> 8) & 0x03;
+  return frame;
+}
+
+CAN_frame LegacyEnergyWhenNewFrame(uint16_t energy_x10) {
+  CAN_frame frame = {};
+  frame.ID = 0x292;
+  frame.DLC = 8;
+  frame.data.u8[5] = energy_x10 & 0xFF;
+  frame.data.u8[6] = (energy_x10 >> 8) & 0x03;
+  return frame;
+}
+
+void ScanBricks(TeslaBattery& pack, uint8_t full_pages, bool short_last = false) {
+  for (uint8_t mux = 0; mux < full_pages; mux++) {
+    pack.handle_incoming_can_frame(BrickFrame(mux, 0x2A));
+  }
+  if (short_last) {
+    pack.handle_incoming_can_frame(BrickFrame(full_pages, 0x02));
+  }
+}
+
+class TeslaModuleGroupingDriverTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    saved_chassis_ = user_selected_tesla_GTW_chassisType;
+    saved_cells_ = datalayer.battery.info.number_of_cells;
+    saved_grouping_ = datalayer.battery.info.module_grouping;
+    user_selected_tesla_GTW_chassisType = 2;  // Model 3
+    datalayer.battery.info.number_of_cells = 0;
+    datalayer.battery.info.module_grouping = ModuleGrouping();
+  }
+  void TearDown() override {
+    user_selected_tesla_GTW_chassisType = saved_chassis_;
+    datalayer.battery.info.number_of_cells = saved_cells_;
+    datalayer.battery.info.module_grouping = saved_grouping_;
+  }
+  uint16_t saved_chassis_ = 0;
+  uint8_t saved_cells_ = 0;
+  ModuleGrouping saved_grouping_;
+};
+
+}  // namespace
+
+TEST_F(TeslaModuleGroupingDriverTest, Tesla3YLateAndStagedBricks) {
+  struct Case {
+    uint8_t pages;
+    uint8_t bricks;
+    GroupingSizes sizes;
+  };
+  for (const Case& c : std::vector<Case>{{32, 96, kGroupingLR}, {36, 108, {26, 28, 28, 26}}}) {
+    SCOPED_TRACE(int(c.bricks));
+    TeslaBattery pack;
+    pack.setup();
+    pack.handle_incoming_can_frame(EnergyWhenNewFrame(821));
+    ScanBricks(pack, 4);
+    ScanBricks(pack, 4);
+    ScanBricks(pack, 12);
+    ScanBricks(pack, 20);
+    ScanBricks(pack, c.pages);
+    ScanBricks(pack, c.pages);
+    pack.update_values();
+    EXPECT_EQ(datalayer.battery.info.number_of_cells, c.bricks);
+    EXPECT_EQ(CurrentGrouping(), c.sizes);
+  }
+
+  TeslaBattery lfp;
+  lfp.setup();
+  for (int scan = 0; scan < 4; scan++) {
+    ScanBricks(lfp, 35, true);
+    lfp.update_values();
+    if (scan >= 1) {
+      EXPECT_EQ(datalayer.battery.info.number_of_cells, 106);
+      EXPECT_EQ(CurrentGrouping(), (GroupingSizes{25, 28, 28, 25}));
+    }
+  }
+}
+
+TEST_F(TeslaModuleGroupingDriverTest, Tesla3YFromCanFrames) {
+  struct Case {
+    uint16_t chassis;
+    uint8_t last_mux;
+    bool short_last;
+    uint16_t energy_x10;
+    uint8_t cells;
+    GroupingSizes sizes;
+  };
+  const std::vector<Case> cases = {
+      {2, 31, false, 0, 96, {}},
+      {2, 31, false, 821, 96, kGroupingLR},
+      {3, 31, false, 821, 96, kGroupingLR},
+      {2, 31, false, 620, 96, kGroupingLR},
+      {2, 31, false, 500, 96, kGroupingSR},
+      {2, 31, false, 1023, 96, {}},
+      {2, 35, true, 0, 106, {25, 28, 28, 25}},
+      {2, 35, false, 0, 108, {26, 28, 28, 26}},
+      {2, 36, true, 0, 109, {}},
+      {2, 36, false, 0, 111, {}},
+      {0, 31, false, 821, 96, {}},
+      {1, 35, false, 821, 108, {}},
+  };
+  for (const Case& c : cases) {
+    SCOPED_TRACE(testing::Message() << "chassis " << c.chassis << ", " << int(c.cells) << " bricks, " << c.energy_x10);
+    user_selected_tesla_GTW_chassisType = c.chassis;
+    TeslaBattery pack;
+    pack.setup();
+    for (uint8_t mux = 0; mux < c.last_mux || (mux == c.last_mux && !c.short_last); mux++) {
+      pack.handle_incoming_can_frame(BrickFrame(mux, 0x2A));
+    }
+    pack.handle_incoming_can_frame(c.short_last ? BrickFrame(c.last_mux, 0x02) : BrickFrame(0, 0x2A));
+    if (c.energy_x10) {
+      pack.handle_incoming_can_frame(EnergyWhenNewFrame(c.energy_x10));
+    }
+    pack.update_values();
+    EXPECT_EQ(datalayer.battery.info.number_of_cells, c.cells);
+    EXPECT_EQ(CurrentGrouping(), c.sizes);
+  }
+}
+
+TEST_F(TeslaModuleGroupingDriverTest, Tesla3YGroupsAtFirstWrapWhenStartedMidSequence) {
+  TeslaBattery pack;
+  pack.setup();
+  pack.handle_incoming_can_frame(EnergyWhenNewFrame(821));
+  for (uint8_t mux = 4; mux < 32; mux++) {
+    pack.handle_incoming_can_frame(BrickFrame(mux, 0x2A));
+  }
+  pack.update_values();
+  EXPECT_EQ(CurrentGrouping(), GroupingSizes{});
+  pack.handle_incoming_can_frame(BrickFrame(0, 0x2A));
+  pack.update_values();
+  EXPECT_EQ(datalayer.battery.info.number_of_cells, 0);
+  EXPECT_EQ(CurrentGrouping(), kGroupingLR);
+  pack.handle_incoming_can_frame(EnergyWhenNewFrame(821));
+  pack.update_values();
+  EXPECT_EQ(CurrentGrouping(), kGroupingLR);
+  for (uint8_t mux = 1; mux < 32; mux++) {
+    pack.handle_incoming_can_frame(BrickFrame(mux, 0x2A));
+  }
+  pack.handle_incoming_can_frame(BrickFrame(0, 0x2A));
+  pack.update_values();
+  EXPECT_EQ(datalayer.battery.info.number_of_cells, 96);
+  EXPECT_EQ(CurrentGrouping(), kGroupingLR);
+}
+
+TEST_F(TeslaModuleGroupingDriverTest, Tesla3YNotGroupedEarlyWhenStartedAtFirstPage) {
+  TeslaBattery pack;
+  pack.setup();
+  pack.handle_incoming_can_frame(EnergyWhenNewFrame(821));
+  ScanBricks(pack, 32);
+  pack.update_values();
+  EXPECT_EQ(datalayer.battery.info.number_of_cells, 0);
+  EXPECT_EQ(CurrentGrouping(), GroupingSizes{});
+}
+
+TEST_F(TeslaModuleGroupingDriverTest, Tesla3YGroupingFollowsCapacityAndCount) {
+  TeslaBattery pack;
+  pack.setup();
+  pack.update_values();
+  EXPECT_EQ(CurrentGrouping(), GroupingSizes());
+  for (uint8_t mux = 0; mux <= 31; mux++) {
+    pack.handle_incoming_can_frame(BrickFrame(mux, 0x2A));
+  }
+  pack.handle_incoming_can_frame(BrickFrame(0, 0x2A));
+  for (auto [energy_x10, sizes] :
+       std::vector<std::pair<uint16_t, GroupingSizes>>{{500, kGroupingSR}, {821, kGroupingLR}, {1, {}}}) {
+    pack.handle_incoming_can_frame(EnergyWhenNewFrame(energy_x10));
+    pack.update_values();
+    EXPECT_EQ(CurrentGrouping(), sizes);
+  }
+  pack.handle_incoming_can_frame(EnergyWhenNewFrame(821));
+  pack.handle_incoming_can_frame(BrickFrame(36, 0x02));
+  pack.update_values();
+  EXPECT_EQ(CurrentGrouping(), GroupingSizes());
+
+  datalayer.battery.info.module_grouping = ModuleGrouping::from_equal(4, 24, 96);
+  TeslaBattery fresh;
+  fresh.setup();
+  EXPECT_EQ(CurrentGrouping(), GroupingSizes());
+}
+
+TEST_F(TeslaModuleGroupingDriverTest, Tesla3YGroupingFromLegacyCapacityWhenNew) {
+  auto scan96 = [](TeslaBattery& pack) {
+    for (uint8_t mux = 0; mux <= 31; mux++) {
+      pack.handle_incoming_can_frame(BrickFrame(mux, 0x2A));
+    }
+    pack.handle_incoming_can_frame(BrickFrame(0, 0x2A));
+  };
+  {
+    TeslaBattery pack;
+    pack.setup();
+    scan96(pack);
+    pack.update_values();
+    EXPECT_EQ(CurrentGrouping(), GroupingSizes());
+    pack.handle_incoming_can_frame(LegacyEnergyWhenNewFrame(778));
+    pack.update_values();
+    EXPECT_EQ(datalayer.battery.info.number_of_cells, 96);
+    EXPECT_EQ(CurrentGrouping(), kGroupingLR);
+  }
+  {
+    TeslaBattery pack;
+    pack.setup();
+    pack.handle_incoming_can_frame(LegacyEnergyWhenNewFrame(778));
+    pack.handle_incoming_can_frame(EnergyWhenNewFrame(1));
+    scan96(pack);
+    pack.update_values();
+    EXPECT_EQ(CurrentGrouping(), kGroupingLR);
+  }
+  {
+    TeslaBattery pack;
+    pack.setup();
+    pack.handle_incoming_can_frame(LegacyEnergyWhenNewFrame(778));
+    pack.handle_incoming_can_frame(EnergyWhenNewFrame(500));
+    scan96(pack);
+    pack.update_values();
+    EXPECT_EQ(CurrentGrouping(), kGroupingSR);
+    pack.handle_incoming_can_frame(LegacyEnergyWhenNewFrame(778));
+    pack.update_values();
+    EXPECT_EQ(CurrentGrouping(), kGroupingSR);
+  }
+  {
+    TeslaBattery pack;
+    pack.setup();
+    pack.handle_incoming_can_frame(LegacyEnergyWhenNewFrame(1));
+    scan96(pack);
+    pack.update_values();
+    EXPECT_EQ(CurrentGrouping(), GroupingSizes());
+  }
+}

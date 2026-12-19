@@ -4,19 +4,8 @@
 #include <stdint.h>
 #include <stdio.h>
 
-// How a pack's bricks (the entries of cell_voltages_mV, in index order) are
-// grouped into modules. The battery driver fills it, the web pages only read it.
-//
-// module_count == 0 means unknown, and then nothing here may be trusted. A
-// driver must only fill it when it is sure of the layout, so an incomplete or
-// unexpected brick count has to leave it unknown.
-//
-// To support another battery type: keep a table of bricks per module for every
-// brick count you know, and when number_of_cells changes call
-//   info.module_grouping = ModuleGrouping::from_sizes(table, modules, info.number_of_cells);
-// or from_equal(modules, bricks_each, cell_count) when every module is the same
-// size. Both stay unknown unless the sizes add up to the brick count exactly.
-// See TESLA-MODULES.h for an example.
+// Bricks per module (in cell_voltages_mV order). module_count == 0 means unknown.
+// Filled via from_sizes() or from_equal(), which fail closed unless sizes sum to brick_count.
 struct ModuleGrouping {
   // Capped at 16: from_sizes and from_equal fail closed above that. Legacy S/X
   // 96-brick packs use all 16. Do not raise this unless a pack needs more.
