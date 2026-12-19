@@ -97,7 +97,7 @@ void Mg5Battery::update_soc(uint16_t soc_times_ten) {
   // Calculate the maximum discharge power. Taper the discharge power between 10% and Min% SoC, as Min% SoC is approached
   if (RealSoC > StartDischargeTaper) {
     datalayer.battery.status.max_discharge_power_W = MaxDischargePower;
-  } else if (RealSoC < MinSoC) {
+  } else if (RealSoC <= MinSoC) {  // At MinSoC too: the taper below would divide 0 by 0 while both are 10 %
     datalayer.battery.status.max_discharge_power_W = TricklePower;
   } else {
     //Taper the charge to the Trickle value. The shape and start point of the taper is set by the constants
