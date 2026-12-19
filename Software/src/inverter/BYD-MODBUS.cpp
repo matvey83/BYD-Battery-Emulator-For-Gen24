@@ -288,6 +288,10 @@ int16_t BydModbusInverter::clamp_cold_temperature(int16_t temperature_dC) {
   return temperature_dC;
 }
 
+uint32_t BydModbusInverter::detection_wait_ms() {
+  return HISTORY_LENGTH * inverter_modbus_watchdog_timeout_s * 1000UL;
+}
+
 void BydModbusInverter::verify_inverter_modbus() {
   // Once per watchdog period, the Gen24 writes to this 401 register, alternating between 00FF and FF00.
   // We sample the register at the same period. In case the value has not changed for HISTORY_LENGTH
@@ -311,6 +315,7 @@ void BydModbusInverter::verify_inverter_modbus() {
     } else {
       clear_event(EVENT_MODBUS_INVERTER_MISSING);
     }
+    register_401_toggling = !all_401_values_equal;
 
     // Update history
     register_401_history[history_index] = mbPV[401];

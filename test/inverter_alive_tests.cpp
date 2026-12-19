@@ -5,6 +5,7 @@
 #include "../Software/src/devboard/safety/safety.h"
 #include "../Software/src/devboard/utils/events.h"
 #include "../Software/src/inverter/INVERTERS.h"
+#include "../Software/src/inverter/SOFAR-CAN.h"
 
 // Tests for the inverter CAN aliveness handling in update_machineryprotection().
 //
@@ -116,3 +117,58 @@ TEST(InverterAliveTests, LongTimeoutDecrementsOnEveryThirdPass) {
 
   user_selected_inverter_long_CAN_timeout = false;
 }
+
+// Only the inverter's own frames count as the inverter being there, not the shared counter that
+// update_values() feeds without any frame
+struct OwnFrames {
+  InverterProtocolType protocol;
+  CAN_frame ignored;  // A frame that must not count (DLC 0: none)
+  CAN_frame own;
+  uint64_t refresh_ms;  // How long one of its frames keeps it alive
+};
+
+class InverterOwnFramesTest : public ::testing::TestWithParam<OwnFrames> {
+ protected:
+  void TearDown() override {
+    datalayer.battery_settings.sofar_user_specified_battery_id = 0;
+    inverter_detected = false;
+    set_millis64(0);
+  }
+};
+
+TEST_P(InverterOwnFramesTest, CountsOnlyTheInvertersOwnFrames) {
+  set_millis64(10000);
+  datalayer.battery_settings.sofar_user_specified_battery_id = 1;
+  user_selected_inverter_protocol = GetParam().protocol;
+  setup_inverter();
+  ASSERT_NE(inverter, nullptr);
+  auto* can_inverter = static_cast<CanInverterProtocol*>(inverter);
+
+  inverter->update_values();
+  datalayer.system.status.CAN_inverter_still_alive = CAN_STILL_ALIVE;
+  inverter_detected = true;
+  EXPECT_FALSE(inverter_is_alive()) << "no frame from the inverter yet";
+
+  if (GetParam().ignored.DLC) {
+    can_inverter->map_can_frame_to_variable(GetParam().ignored);
+    EXPECT_FALSE(inverter_is_alive());
+  }
+  can_inverter->map_can_frame_to_variable(GetParam().own);
+  EXPECT_TRUE(inverter_is_alive());
+
+  set_millis64(10000 + GetParam().refresh_ms + 1000);
+  datalayer.system.status.CAN_inverter_still_alive = CAN_STILL_ALIVE - 1;  // Still fed
+  EXPECT_FALSE(inverter_is_alive());
+}
+
+INSTANTIATE_TEST_SUITE_P(Inverters, InverterOwnFramesTest,
+                         ::testing::Values(
+                             // Sofar: an inquiry to pack 2 doesn't mean this pack (1) is in use
+                             OwnFrames{InverterProtocolType::Sofar,
+                                       {.FD = false, .ext_ID = true, .DLC = 8, .ID = 0x605, .data = {0x02}},
+                                       {.FD = false, .ext_ID = true, .DLC = 8, .ID = 0x705, .data = {0x01}},
+                                       120000},
+                             OwnFrames{InverterProtocolType::VCU,
+                                       {},
+                                       {.FD = false, .ext_ID = false, .DLC = 8, .ID = 0x1F2, .data = {}},
+                                       60000}));

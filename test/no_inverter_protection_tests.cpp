@@ -127,7 +127,9 @@ TEST_P(NoInverterBootWaitTest, NothingHappensUntilTheInverterHadItsTime) {
 INSTANTIATE_TEST_SUITE_P(Waits, NoInverterBootWaitTest,
                          ::testing::Values(BootWait{InverterProtocolType::None, false, 60},      // No inverter
                                            BootWait{InverterProtocolType::SmaBydH, false, 300},  // Startup grace
-                                           BootWait{InverterProtocolType::BydCan, true, 180}));  // Long CAN timeout
+                                           BootWait{InverterProtocolType::BydCan, true, 180},    // Long CAN timeout
+                                           BootWait{InverterProtocolType::BydModbus, false,
+                                                    5 * MODBUS_INV_WATCHDOG_DEFAULT_S}));  // Five watchdog periods
 
 TEST_F(NoInverterProtectionTest, BeyondTheCriticalLimitOpensWhileWaitingForTheInverter) {
   set_millis64(10000);
@@ -336,6 +338,13 @@ TEST_F(NoInverterProtectionTest, KeepsWorkingAfterTheMillisWrap) {
   datalayer.battery.status.cell_min_voltage_mV = 2950;
   run_seconds(6);
   EXPECT_FALSE(allowed());
+}
+
+TEST(NoInverterDetectionTests, BydModbusIsNotAliveBeforeRegister401Changes) {
+  user_selected_inverter_protocol = InverterProtocolType::BydModbus;
+  setup_inverter();
+  ASSERT_NE(inverter, nullptr);
+  EXPECT_FALSE(inverter_is_alive());
 }
 
 }  // namespace
