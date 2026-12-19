@@ -689,7 +689,7 @@ void init_webserver() {
       "NCCONTACTOR",   "TRIBTR",       "CNTCTRLTRI",   "ESPNOWENABLED",  "PRIMOGEN24",  "LOWPASSFILTER",
       "WEBAUTH",       "SLOWCANINV",   "CHGTAPERSOC",  "MEASURECPUTEMP", "SYSLOGEN",    "PERBMSDEFSOC",
       "PERBMSSKIPBAL", "INVOFFGRID",   "CHGESTIMATED", "MQTTHEAP",       "HADISCFWU",   "INVACCREB",
-      "LEAFAUTOOFS",   "PARHEADROOM",  "VOLVOINSPECT", "APAUTOOFF",
+      "LEAFAUTOOFS",   "PARHEADROOM",  "VOLVOINSPECT", "APAUTOOFF",      "SAFETYHB",
 #ifndef SMALL_FLASH_DEVICE
       "CTINVERT",
 #endif  // SMALL_FLASH_DEVICE
@@ -2255,6 +2255,25 @@ static bool render_live(CheckedHtml& content) {
         }  //no PWM_CONTACTOR_CONTROL
         content += "</h4>";
       }
+    }
+
+    if (safety_heartbeat_state() != HeartbeatState::HEARTBEAT_DISABLED) {
+      content += "<h4>Safety relay heartbeat: ";
+      switch (safety_heartbeat_state()) {
+        case HeartbeatState::HEARTBEAT_RUNNING:
+          content += "<span style='color: green;'>ON</span>";
+          break;
+        case HeartbeatState::HEARTBEAT_BOOTING:
+          content += "<span style='color: red;'>OFF<br>(booting)</span>";
+          break;
+        case HeartbeatState::HEARTBEAT_FAULT:
+          content += "<span style='color: red;'>OFF<br>(error event active)</span>";
+          break;
+        default:
+          content += "<span style='color: red;'>OFF<br>(contactors not allowed)</span>";
+          break;
+      }
+      content += "</h4>";
     }
 
     if (clock_valid) {

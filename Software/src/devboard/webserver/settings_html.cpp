@@ -864,6 +864,10 @@ String raw_settings_processor(const String& var, BatteryEmulatorSettingsStore& s
     return settings.getBool("PERBMSRESET") ? "checked" : "";
   }
 
+  if (var == "SAFETYHB") {
+    return settings.getBool("SAFETYHB") ? "checked" : "";
+  }
+
   if (var == "PERBMSDEFSOC") {
     return settings.getBool("PERBMSDEFSOC") ? "checked" : "";
   }
@@ -1467,6 +1471,16 @@ String qnhck_zero_text(uint16_t zero_mV) {
   )rawliteral"
 #else
 #define GPIOOPT1_SETTING ""
+#endif
+
+#ifdef HW_LILYGO2CAN
+#define SAFETY_HEARTBEAT_SETTING \
+  R"rawliteral(
+        <label>Safety relay heartbeat (GPIO16, not with CHAdeMO): </label>
+        <input type='checkbox' name='SAFETYHB' value='on' %SAFETYHB% />
+  )rawliteral"
+#else
+#define SAFETY_HEARTBEAT_SETTING ""
 #endif
 
 #ifdef HW_LILYGO
@@ -2635,6 +2649,8 @@ String qnhck_zero_text(uint16_t zero_mV) {
             <label>Skip reset for one period if balancing: </label>
             <input type='checkbox' name='PERBMSSKIPBAL' value='on' %PERBMSSKIPBAL% />
         </div>
+
+        )rawliteral" SAFETY_HEARTBEAT_SETTING R"rawliteral(
 
         <label>External precharge via HIA4V1: </label>
         <input type='checkbox' name='EXTPRECHARGE' value='on' %EXTPRECHARGE% />

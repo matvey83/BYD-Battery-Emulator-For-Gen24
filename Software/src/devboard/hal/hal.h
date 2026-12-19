@@ -177,6 +177,11 @@ class Esp32Hal {
   virtual gpio_num_t NEGATIVE_CONTACTOR_PIN() { return GPIO_NUM_NC; }
   virtual gpio_num_t PRECHARGE_PIN() { return GPIO_NUM_NC; }
   virtual gpio_num_t BMS_POWER() { return GPIO_NUM_NC; }
+  // Heartbeat output for a fail-safe contactor supply relay (charge pump, MOSFET, normally open relay).
+  // Toggled at about 50 Hz in software from the 10 ms loop while healthy, held low otherwise. Must not be a
+  // strapping pin or a pin latched across reset. If the loop stalls (long blocking call) the toggling
+  // stops and the relay drops, by design.
+  virtual gpio_num_t SAFETY_HEARTBEAT_PIN() { return GPIO_NUM_NC; }
   virtual gpio_num_t SECOND_BATTERY_CONTACTORS_PIN() { return GPIO_NUM_NC; }
   virtual gpio_num_t TRIPLE_BATTERY_CONTACTORS_PIN() { return GPIO_NUM_NC; }
 

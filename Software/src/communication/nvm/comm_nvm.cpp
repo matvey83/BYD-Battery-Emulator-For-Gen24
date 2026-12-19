@@ -273,6 +273,7 @@ void init_stored_settings() {
   periodic_bms_reset_defer_low_soc = settings.getBool("PERBMSDEFSOC", false);
   periodic_bms_reset_skip_balancing = settings.getBool("PERBMSSKIPBAL", false);
   remote_bms_reset = settings.getBool("REMBMSRESET", false);
+  safety_heartbeat_enabled = settings.getBool("SAFETYHB", false);
   datalayer.system.info.CPU_measurement_enabled = settings.getBool("MEASURECPUTEMP", false);
   datalayer.system.info.CPU_temperature_calibration_offset = settings.getInt("CPUTEMPOFFSET", 0);
 #ifdef HW_LILYGO2CAN

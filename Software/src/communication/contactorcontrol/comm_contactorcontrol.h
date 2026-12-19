@@ -22,6 +22,8 @@ extern uint16_t periodic_bms_reset_interval_h;
 extern bool periodic_bms_reset_defer_low_soc;
 extern bool periodic_bms_reset_skip_balancing;
 extern bool remote_bms_reset;
+// Heartbeat for a fail-safe contactor supply relay, see handle_safety_heartbeat(). Off by default.
+extern bool safety_heartbeat_enabled;
 extern uint16_t precharge_time_ms;
 // The precharge time as saved and loaded: 1..60000 ms. Above 65535 it wrapped in the 16-bit time, and a
 // negative entry was saved as 4294967295 (loaded as 65535 ms).
@@ -87,6 +89,33 @@ void handle_contactors_battery2();
  * @return void
  */
 void handle_contactors_battery3();
+
+/**
+ * @brief Why the safety relay heartbeat is running or not
+ */
+enum class HeartbeatState : uint8_t {
+  HEARTBEAT_DISABLED,               // Setting off, or the board has no heartbeat pin
+  HEARTBEAT_RUNNING,                // Pin toggles, an external charge pump keeps the relay energized
+  HEARTBEAT_BOOTING,                // Boot has not finished
+  HEARTBEAT_FAULT,                  // An error level event is active
+  HEARTBEAT_CONTACTORS_NOT_ALLOWED  // Inverter disallows closing, equipment stop active, or contactors latched open
+};
+
+// Pure decision behind the heartbeat: the pin only toggles while this returns RUNNING
+HeartbeatState heartbeat_state(bool enabled, bool booted, bool fault, bool contactors_allowed);
+
+/**
+ * @brief Claim and drive low the heartbeat pin. Does nothing if disabled or the board has no pin.
+ */
+void init_safety_heartbeat();
+
+/**
+ * @brief Toggle the heartbeat pin once while healthy, otherwise hold it low. Call every 10 ms.
+ */
+void handle_safety_heartbeat();
+
+// Current heartbeat state, for the web page
+HeartbeatState safety_heartbeat_state();
 
 // True when init_contactors() drives BMS_POWER (i.e. the pin is actively controlled).
 bool bms_power_is_active();

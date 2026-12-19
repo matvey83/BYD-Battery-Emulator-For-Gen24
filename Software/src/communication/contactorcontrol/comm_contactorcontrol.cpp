@@ -24,6 +24,7 @@ bool periodic_bms_reset = false;                        //Should periodic BMS re
 uint16_t periodic_bms_reset_interval_h = 24;            //How often the periodic BMS reset runs, in hours (24 or 48)
 bool periodic_bms_reset_defer_low_soc = false;          //Defer the reset while SOC is below BMS_RESET_DEFER_SOC_PPTT
 bool periodic_bms_reset_skip_balancing = false;         //Skip one period if the pack is balancing
+bool safety_heartbeat_enabled = false;                  //Should the fail-safe contactor relay heartbeat be driven?
 
 // Parameters
 enum State { DISCONNECTED, START_PRECHARGE, PRECHARGE, POSITIVE, PRECHARGE_OFF, COMPLETED, SHUTDOWN_REQUESTED };
@@ -465,6 +466,66 @@ static void run_contactors() {
 void handle_contactors() {
   run_contactors();
   update_reported_relays();
+}
+
+/* Heartbeat for a fail-safe contactor supply relay. A GPIO that is simply switched on can stay on when
+   the firmware hangs. This one is toggled in software, once per 10 ms call (about 50 Hz), so it stops
+   toggling when the loop stops, and is held low whenever the emulator is not healthy. An external AC
+   coupled charge pump turns the pulses into the gate voltage of a MOSFET that feeds a normally open
+   relay in the contactor 12 V supply, so a steady high, low or floating pin all drop the relay. */
+static gpio_num_t heartbeat_pin = GPIO_NUM_NC;
+static bool heartbeat_level = false;
+static HeartbeatState heartbeat_last_state = HeartbeatState::HEARTBEAT_DISABLED;
+
+HeartbeatState heartbeat_state(bool enabled, bool booted, bool fault, bool contactors_allowed) {
+  if (!enabled) {
+    return HeartbeatState::HEARTBEAT_DISABLED;
+  }
+  if (!booted) {
+    return HeartbeatState::HEARTBEAT_BOOTING;
+  }
+  if (fault) {
+    return HeartbeatState::HEARTBEAT_FAULT;
+  }
+  return contactors_allowed ? HeartbeatState::HEARTBEAT_RUNNING : HeartbeatState::HEARTBEAT_CONTACTORS_NOT_ALLOWED;
+}
+
+void init_safety_heartbeat() {
+  heartbeat_pin = GPIO_NUM_NC;
+  heartbeat_last_state = HeartbeatState::HEARTBEAT_DISABLED;
+  heartbeat_level = false;
+  if (!safety_heartbeat_enabled || esp32hal->SAFETY_HEARTBEAT_PIN() == GPIO_NUM_NC) {
+    return;
+  }
+  if (!esp32hal->alloc_pins("Safety relay heartbeat", esp32hal->SAFETY_HEARTBEAT_PIN())) {
+    DEBUG_PRINTF("Safety relay heartbeat setup failed\n");
+    return;
+  }
+  heartbeat_pin = esp32hal->SAFETY_HEARTBEAT_PIN();
+  pinMode(heartbeat_pin, OUTPUT);
+  digitalWrite(heartbeat_pin, LOW);
+  heartbeat_last_state = HeartbeatState::HEARTBEAT_BOOTING;
+}
+
+void handle_safety_heartbeat() {
+  if (heartbeat_pin == GPIO_NUM_NC) {
+    return;
+  }
+  const bool fault = (datalayer.system.status.system_status == FAULT) || (get_event_level() == EVENT_LEVEL_ERROR);
+  const bool contactors_allowed = datalayer.system.status.inverter_allows_contactor_closing &&
+                                  !datalayer.system.info.equipment_stop_active &&
+                                  (contactorStatus != SHUTDOWN_REQUESTED);
+  heartbeat_last_state = heartbeat_state(true, esp32hal->system_booted_up(), fault, contactors_allowed);
+  if (heartbeat_last_state == HeartbeatState::HEARTBEAT_RUNNING) {
+    heartbeat_level = !heartbeat_level;
+  } else {
+    heartbeat_level = false;
+  }
+  digitalWrite(heartbeat_pin, heartbeat_level ? HIGH : LOW);
+}
+
+HeartbeatState safety_heartbeat_state() {
+  return heartbeat_last_state;
 }
 
 /* Battery 2 and 3 each have a single contactor and no precharge stage of their own, they simply
