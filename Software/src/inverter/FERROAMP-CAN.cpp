@@ -220,13 +220,10 @@ void FerroampCanInverter::
 
   //4281 follows the observed real Pylontech/ESO15 log:
   //byte0 charge forbidden, byte1 discharge forbidden, byte2 heartbeat, byte3 SOE/SOC, byte4-7 zero.
-  if (datalayer.system.status.system_status == FAULT) {
-    FERROAMP_4281.data.u8[0] = 0xAA;
-    FERROAMP_4281.data.u8[1] = 0xAA;
-  } else {
-    FERROAMP_4281.data.u8[0] = 0x00;
-    FERROAMP_4281.data.u8[1] = 0x00;
-  }
+  //Forbidden on FAULT, and whenever that direction's limit is 0 A
+  const bool fault = datalayer.system.status.system_status == FAULT;
+  FERROAMP_4281.data.u8[0] = (fault || datalayer.aggregate.max_charge_current_dA == 0) ? 0xAA : 0x00;
+  FERROAMP_4281.data.u8[1] = (fault || datalayer.aggregate.max_discharge_current_dA == 0) ? 0xAA : 0x00;
   FERROAMP_4281.data.u8[3] = reported_soc_percent;
   FERROAMP_4281.data.u8[4] = 0x00;
   FERROAMP_4281.data.u8[5] = 0x00;
