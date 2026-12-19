@@ -2775,11 +2775,12 @@ namespace {
 std::atomic<uint8_t> tesla_221_auto_mode{0};
 // Incremented on every change of the setting, so each pack notices changes made from the web task.
 std::atomic<uint32_t> tesla_221_auto_mode_seq{0};
-constexpr uint32_t AUTO_221_FULL_DWELL_MS = 60000;      // 60 s at 100 % scaled SOC and < 5 A before switching
-constexpr uint32_t AUTO_221_DISCHARGE_DWELL_MS = 5000;  // 5 s of >= 5 A discharge before returning to Drive
-constexpr int16_t AUTO_221_CURRENT_LIMIT_DA = 50;       // 5.0 A
-constexpr uint16_t AUTO_221_FULL_SOC = 10000;           // 100.00 % scaled SOC
-constexpr uint16_t AUTO_221_RELEASE_SOC = 9800;         // 98.00 % scaled SOC
+constexpr uint32_t AUTO_221_FULL_DWELL_MS = 60000;  // 60 s at 100 % scaled SOC and < 3 A before switching
+constexpr uint32_t AUTO_221_CURRENT_EXIT_DWELL_MS =
+    5000;                                          // 5 s of >= 3 A charge or discharge before returning to Drive
+constexpr int16_t AUTO_221_CURRENT_LIMIT_DA = 30;  // 3.0 A
+constexpr uint16_t AUTO_221_FULL_SOC = 10000;      // 100.00 % scaled SOC
+constexpr uint16_t AUTO_221_RELEASE_SOC = 9800;    // 98.00 % scaled SOC
 }  // namespace
 
 // Session-only testing toggle, default true. Deliberately not persisted.
@@ -2850,7 +2851,7 @@ void TeslaBattery::update_221_auto_mode() {
     seen_manual_221_seq = manual_seq;
     auto_221_active = false;
     auto_221_full_timing = false;
-    auto_221_discharge_timing = false;
+    auto_221_current_exit_timing = false;
     // Drive picked while the pack is still nearly full: hold off until it drops below 98 %.
     manual_drive_override =
         test_221_mode.load(std::memory_order_relaxed) == CAR_DRIVE && setting != 0 && soc >= AUTO_221_RELEASE_SOC;
@@ -2868,7 +2869,7 @@ void TeslaBattery::update_221_auto_mode() {
       auto_221_active = false;
     }
     auto_221_full_timing = false;
-    auto_221_discharge_timing = false;
+    auto_221_current_exit_timing = false;
     return;
   }
 
@@ -2877,23 +2878,23 @@ void TeslaBattery::update_221_auto_mode() {
     if (soc < AUTO_221_RELEASE_SOC) {
       test_221_mode.store(CAR_DRIVE, std::memory_order_relaxed);
       auto_221_active = false;
-      auto_221_discharge_timing = false;
-    } else if (current_dA <= -AUTO_221_CURRENT_LIMIT_DA) {
-      if (!auto_221_discharge_timing) {
-        auto_221_discharge_timing = true;
-        auto_221_discharge_since_ms = now;
-      } else if (now - auto_221_discharge_since_ms >= AUTO_221_DISCHARGE_DWELL_MS) {
+      auto_221_current_exit_timing = false;
+    } else if (std::abs(current_dA) >= AUTO_221_CURRENT_LIMIT_DA) {  // charge or discharge >= 3 A
+      if (!auto_221_current_exit_timing) {
+        auto_221_current_exit_timing = true;
+        auto_221_current_exit_since_ms = now;
+      } else if (now - auto_221_current_exit_since_ms >= AUTO_221_CURRENT_EXIT_DWELL_MS) {
         test_221_mode.store(CAR_DRIVE, std::memory_order_relaxed);
         auto_221_active = false;
-        auto_221_discharge_timing = false;
+        auto_221_current_exit_timing = false;
       }
     } else {
-      auto_221_discharge_timing = false;
+      auto_221_current_exit_timing = false;
     }
     return;
   }
 
-  auto_221_discharge_timing = false;
+  auto_221_current_exit_timing = false;
   const bool full_and_idle = soc >= AUTO_221_FULL_SOC && std::abs(current_dA) < AUTO_221_CURRENT_LIMIT_DA;
   const bool can_enter = setting != 0 && !shutdown && !manual_drive_override &&
                          test_221_mode.load(std::memory_order_relaxed) == CAR_DRIVE && full_and_idle;

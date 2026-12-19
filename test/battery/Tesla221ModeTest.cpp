@@ -344,7 +344,7 @@ TEST_F(Tesla221ModeTest, ChargeLimitIsZeroDuringShutdownAccessoryWithDriveSelect
 }
 
 // Auto full mode (setting T221FULL): switches the 0x221 mode test from Drive to Accessory or Conditioning after
-// 60 s at 100 % scaled SOC and < 5 A, and back to Drive on >= 5 A discharge for 5 s or below 98 % scaled SOC.
+// 60 s at 100 % scaled SOC and < 3 A, and back to Drive on >= 3 A charge or discharge for 5 s or below 98 % scaled SOC.
 
 void set_millis64(uint64_t time);
 
@@ -449,10 +449,11 @@ TEST_F(Tesla221AutoFullTest, SwitchesToConditioningAfter60sAndBlocksCharging) {
   EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 0u);
 }
 
-TEST_F(Tesla221AutoFullTest, DwellResetsWhenCurrentReaches5A) {
+TEST_F(Tesla221AutoFullTest, DwellResetsWhenCurrentReaches3A) {
   set_tesla_221_auto_mode(1, false);
   Run(10000, 0, 40);
-  Step(10000, 50);  // 5.0 A charge: resets the dwell
+  Step(10000, 29);  // 2.9 A charge: below 3 A, dwell continues
+  Step(10000, 30);  // 3.0 A charge: resets the dwell
   Run(10000, 0, 60);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   Step(10000, 0);  // 60 s after the reset
@@ -471,7 +472,7 @@ TEST_F(Tesla221AutoFullTest, DwellResetsWhenSocDropsBelow100) {
 
 TEST_F(Tesla221AutoFullTest, ReturnsToDriveAfter5sOfDischarge) {
   EnterAuto(1);
-  Run(10000, -50, 5);  // 5.0 A discharge for 0 .. 4 s
+  Run(10000, -30, 5);  // 3.0 A discharge for 0 .. 4 s
   EXPECT_EQ(pack_->get_221_test_mode(), 1);
   Step(10000, -60);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
@@ -483,7 +484,7 @@ TEST_F(Tesla221AutoFullTest, ReturnsToDriveAfter5sOfDischarge) {
 TEST_F(Tesla221AutoFullTest, DischargeDwellRestartsWhenDischargeStops) {
   EnterAuto(2);
   Run(10000, -60, 3);
-  Step(10000, -49);  // below 5 A discharge: restarts the 5 s
+  Step(10000, -29);  // below 3 A discharge: restarts the 5 s
   Run(10000, -60, 5);
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
   Step(10000, -60);
@@ -690,6 +691,54 @@ TEST_F(Tesla221AutoFullTest, ChargeToggleOffAlsoAppliesToAutoEnteredMode) {
   set_tesla_221_disable_charge_in_non_drive(true);
   Step(10000, 0);
   EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 0u);
+}
+
+TEST_F(Tesla221AutoFullTest, ReturnsToDriveAfter5sOfCharge) {
+  EnterAuto(2);
+  Run(10000, 30, 5);  // 3.0 A charge for 0 .. 4 s
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+  Step(10000, 40);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  Step(10000, 40);
+  EXPECT_EQ(pack_->get_221_commanded_mode(), 0);
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, kChargeW);
+}
+
+TEST_F(Tesla221AutoFullTest, StaysActiveBelow3AInEitherDirection) {
+  EnterAuto(1);
+  Run(10000, 29, 30);  // 2.9 A charge
+  EXPECT_EQ(pack_->get_221_test_mode(), 1);
+  Run(10000, -29, 30);  // 2.9 A discharge
+  EXPECT_EQ(pack_->get_221_test_mode(), 1);
+  EXPECT_EQ(pack_->get_221_commanded_mode(), 1);
+}
+
+TEST_F(Tesla221AutoFullTest, CurrentExitDwellRestartsWhenCurrentDropsBelow3A) {
+  EnterAuto(1);
+  Run(10000, 50, 3);
+  Step(10000, 29);
+  Run(10000, 50, 5);
+  EXPECT_EQ(pack_->get_221_test_mode(), 1);
+  Step(10000, 50);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+}
+
+TEST_F(Tesla221AutoFullTest, ManualAccessoryAndConditioningDoNotReturnOnCurrent) {
+  set_tesla_221_auto_mode(1, false);
+  ASSERT_TRUE(pack_->set_221_test_mode(1));  // manual Accessory
+  Run(10000, 60, 20);                        // >= 3 A charge
+  EXPECT_EQ(pack_->get_221_test_mode(), 1);
+  Run(10000, -60, 20);  // >= 3 A discharge
+  EXPECT_EQ(pack_->get_221_test_mode(), 1);
+
+  set_tesla_221_auto_mode(2, false);
+  ASSERT_TRUE(pack_->set_221_test_mode(2));  // manual Conditioning
+  Run(10000, 60, 20);
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+  Run(10000, -60, 20);
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+  Step(10000, 0);
+  EXPECT_EQ(pack_->get_221_commanded_mode(), 2);
 }
 
 }  // namespace

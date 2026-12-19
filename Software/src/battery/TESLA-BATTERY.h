@@ -284,10 +284,10 @@ class TeslaBattery : public CanBattery {
   uint32_t seen_auto_221_setting_seq = 0;
   bool auto_221_active = false;        // Accessory/Conditioning was entered by the automation
   bool manual_drive_override = false;  // user picked Drive at >= 98 % scaled SOC: don't auto-switch until < 98 %
-  bool auto_221_full_timing = false;   // dwell at 100 % scaled SOC and < 5 A in progress
+  bool auto_221_full_timing = false;   // dwell at 100 % scaled SOC and < 3 A in progress
   uint32_t auto_221_full_since_ms = 0;
-  bool auto_221_discharge_timing = false;  // >= 5 A discharge in progress while auto-active
-  uint32_t auto_221_discharge_since_ms = 0;
+  bool auto_221_current_exit_timing = false;  // >= 3 A charge or discharge in progress while auto-active
+  uint32_t auto_221_current_exit_since_ms = 0;
   void update_221_auto_mode();
   uint8_t powerDownSeconds = 9;  // Car power down (i.e. contactor open) tracking timer, 3 seconds per sendingState
   //0x2E1 VCFRONT_status, 6 mux tracker
