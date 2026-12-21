@@ -2775,7 +2775,7 @@ namespace {
 std::atomic<uint8_t> tesla_221_auto_mode{0};
 // Incremented on every change of the setting, so each pack notices changes made from the web task.
 std::atomic<uint32_t> tesla_221_auto_mode_seq{0};
-constexpr uint32_t AUTO_221_FULL_DWELL_MS = 60000;  // 60 s at 100 % scaled SOC and < 3 A before switching
+constexpr uint32_t AUTO_221_FULL_DWELL_MS = 10000;  // 10 s at 100 % scaled and real SOC and < 3 A before switching
 constexpr uint32_t AUTO_221_CURRENT_EXIT_DWELL_MS =
     5000;                                          // 5 s of >= 3 A charge or discharge before returning to Drive
 constexpr int16_t AUTO_221_CURRENT_LIMIT_DA = 30;  // 3.0 A
@@ -2821,6 +2821,7 @@ void TeslaBattery::update_221_auto_mode() {
   }
   const uint32_t now = millis();
   const uint16_t soc = datalayer_battery->status.reported_soc;      // scaled SOC, 0.01 %
+  const uint16_t real_soc = datalayer_battery->status.real_soc;     // real (unscaled) SOC, 0.01 %
   const int32_t current_dA = datalayer_battery->status.current_dA;  // negative = discharge
   // Same gate as the shutdown sequence below: while it is closed the pack is shutting down.
   const bool shutdown =
@@ -2862,7 +2863,7 @@ void TeslaBattery::update_221_auto_mode() {
   }
 
   // Shutdown (equipment stop, FAULT or inverter blocking contactor closing): drop an automatic Accessory or
-  // Conditioning so the pack comes back in Drive and needs a fresh 60 s dwell before switching again.
+  // Conditioning so the pack comes back in Drive and needs a fresh 10 s dwell before switching again.
   if (shutdown) {
     if (auto_221_active) {
       test_221_mode.store(CAR_DRIVE, std::memory_order_relaxed);
@@ -2895,7 +2896,10 @@ void TeslaBattery::update_221_auto_mode() {
   }
 
   auto_221_current_exit_timing = false;
-  const bool full_and_idle = soc >= AUTO_221_FULL_SOC && std::abs(current_dA) < AUTO_221_CURRENT_LIMIT_DA;
+  // Both the scaled and the real SOC must be 100 %: with a SOC scaling upper bound below 100 %, the scaled SOC
+  // reaches 100 % before the pack is actually full, so auto full mode never engages.
+  const bool full_and_idle =
+      soc >= AUTO_221_FULL_SOC && real_soc >= AUTO_221_FULL_SOC && std::abs(current_dA) < AUTO_221_CURRENT_LIMIT_DA;
   const bool can_enter = setting != 0 && !shutdown && !manual_drive_override &&
                          test_221_mode.load(std::memory_order_relaxed) == CAR_DRIVE && full_and_idle;
   if (!can_enter) {

@@ -344,7 +344,8 @@ TEST_F(Tesla221ModeTest, ChargeLimitIsZeroDuringShutdownAccessoryWithDriveSelect
 }
 
 // Auto full mode (setting T221FULL): switches the 0x221 mode test from Drive to Accessory or Conditioning after
-// 60 s at 100 % scaled SOC and < 3 A, and back to Drive on >= 3 A charge or discharge for 5 s or below 98 % scaled SOC.
+// 10 s at 100 % scaled SOC and 100 % real SOC and < 3 A, and back to Drive on >= 3 A charge or discharge for 5 s or
+// below 98 % scaled SOC.
 
 void set_millis64(uint64_t time);
 
@@ -361,6 +362,17 @@ CAN_frame AutoFullCurrent(int16_t current_dA) {
   frame.data.u8[1] = (uint8_t)(volts >> 8);
   frame.data.u8[2] = (uint8_t)(bits & 0xFF);
   frame.data.u8[3] = (uint8_t)(bits >> 8);
+  return frame;
+}
+
+// 0x292 UI SOC, 10 bits from bit 10, in 0.1 percent. update_values() turns it into real_soc (0.01 %).
+CAN_frame AutoFullRealSoc(uint16_t real_soc) {
+  const uint16_t raw = real_soc / 10;
+  CAN_frame frame = {};
+  frame.ID = 0x292;
+  frame.DLC = 8;
+  frame.data.u8[1] = (uint8_t)((raw & 0x3F) << 2);
+  frame.data.u8[2] = (uint8_t)((raw >> 6) & 0x0F);
   return frame;
 }
 
@@ -393,8 +405,10 @@ class Tesla221AutoFullTest : public ::testing::Test {
   }
 
   // One 1 Hz update_values() pass at the current time, with the given scaled SOC and current, then +1 s.
-  void Step(uint16_t soc, int16_t current_dA) {
+  // The real SOC defaults to the scaled SOC (no SOC scaling); pass it to simulate SOC scaling.
+  void Step(uint16_t soc, int16_t current_dA, int real_soc = -1) {
     datalayer.battery.status.reported_soc = soc;
+    pack_->handle_incoming_can_frame(AutoFullRealSoc(real_soc < 0 ? soc : (uint16_t)real_soc));
     pack_->handle_incoming_can_frame(AutoFullCurrent(current_dA));
     pack_->update_values();
     time_ms_ += 1000;
@@ -402,16 +416,16 @@ class Tesla221AutoFullTest : public ::testing::Test {
   }
 
   // Steps for the given number of seconds.
-  void Run(uint16_t soc, int16_t current_dA, int seconds) {
+  void Run(uint16_t soc, int16_t current_dA, int seconds, int real_soc = -1) {
     for (int i = 0; i < seconds; i++) {
-      Step(soc, current_dA);
+      Step(soc, current_dA, real_soc);
     }
   }
 
   // Brings the pack to auto-active Accessory (setting 1) or Conditioning (setting 2).
   void EnterAuto(uint8_t setting) {
     set_tesla_221_auto_mode(setting, false);
-    Run(10000, 0, 61);
+    Run(10000, 0, 11);
     ASSERT_EQ(pack_->get_221_test_mode(), setting);
   }
 
@@ -428,20 +442,20 @@ TEST_F(Tesla221AutoFullTest, DefaultOffNeverAutoSwitches) {
   EXPECT_EQ(pack_->get_221_commanded_mode(), 0);
 }
 
-TEST_F(Tesla221AutoFullTest, SwitchesToAccessoryAfter60sAndBlocksCharging) {
+TEST_F(Tesla221AutoFullTest, SwitchesToAccessoryAfter10sAndBlocksCharging) {
   set_tesla_221_auto_mode(1, false);
-  Run(10000, 10, 60);  // t = 0 .. 59 s
+  Run(10000, 10, 10);  // t = 0 .. 9 s
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
-  Step(10000, -10);  // t = 60 s
+  Step(10000, -10);  // t = 10 s
   EXPECT_EQ(pack_->get_221_test_mode(), 1);
   EXPECT_EQ(pack_->get_221_commanded_mode(), 1);
   EXPECT_EQ(pack_->get_221_charge_block_mode(), 1);
   EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 0u);
 }
 
-TEST_F(Tesla221AutoFullTest, SwitchesToConditioningAfter60sAndBlocksCharging) {
+TEST_F(Tesla221AutoFullTest, SwitchesToConditioningAfter10sAndBlocksCharging) {
   set_tesla_221_auto_mode(2, false);
-  Run(10000, 0, 60);
+  Run(10000, 0, 10);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   Step(10000, 0);
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
@@ -451,20 +465,20 @@ TEST_F(Tesla221AutoFullTest, SwitchesToConditioningAfter60sAndBlocksCharging) {
 
 TEST_F(Tesla221AutoFullTest, DwellResetsWhenCurrentReaches3A) {
   set_tesla_221_auto_mode(1, false);
-  Run(10000, 0, 40);
+  Run(10000, 0, 6);
   Step(10000, 29);  // 2.9 A charge: below 3 A, dwell continues
   Step(10000, 30);  // 3.0 A charge: resets the dwell
-  Run(10000, 0, 60);
+  Run(10000, 0, 10);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
-  Step(10000, 0);  // 60 s after the reset
+  Step(10000, 0);  // 10 s after the reset
   EXPECT_EQ(pack_->get_221_test_mode(), 1);
 }
 
 TEST_F(Tesla221AutoFullTest, DwellResetsWhenSocDropsBelow100) {
   set_tesla_221_auto_mode(2, false);
-  Run(10000, 0, 40);
+  Run(10000, 0, 6);
   Step(9999, 0);
-  Run(10000, 0, 60);
+  Run(10000, 0, 10);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   Step(10000, 0);
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
@@ -508,7 +522,7 @@ TEST_F(Tesla221AutoFullTest, ManualDriveAtFullIsHeldUntilBelow98Percent) {
   Run(9850, 0, 120);  // still >= 98 %
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   Step(9799, 0);  // released
-  Run(10000, 0, 60);
+  Run(10000, 0, 10);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   Step(10000, 0);
   EXPECT_EQ(pack_->get_221_test_mode(), 1);
@@ -522,7 +536,7 @@ TEST_F(Tesla221AutoFullTest, TogglingSettingReleasesManualDriveHold) {
   set_tesla_221_auto_mode(0, false);
   Step(10000, 0);
   set_tesla_221_auto_mode(1, false);
-  Run(10000, 0, 60);
+  Run(10000, 0, 10);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   Step(10000, 0);
   EXPECT_EQ(pack_->get_221_test_mode(), 1);
@@ -564,7 +578,7 @@ TEST_F(Tesla221AutoFullTest, ShutdownSuppressesAutoSwitch) {
   Run(10000, 0, 120);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   datalayer.system.info.equipment_stop_active = false;
-  Run(10000, 0, 60);
+  Run(10000, 0, 10);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   Step(10000, 0);
   EXPECT_EQ(pack_->get_221_test_mode(), 1);
@@ -586,9 +600,9 @@ TEST_F(Tesla221AutoFullTest, ShutdownWhileAutoActiveReturnsToDriveAndNeedsFreshD
   Run(10000, 0, 30);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
 
-  // Contactors allowed again: still full and idle, but a fresh 60 s dwell is needed.
+  // Contactors allowed again: still full and idle, but a fresh 10 s dwell is needed.
   datalayer.system.info.equipment_stop_active = false;
-  Run(10000, 0, 60);
+  Run(10000, 0, 10);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   Step(10000, 0);
   EXPECT_EQ(pack_->get_221_test_mode(), 1);
@@ -620,10 +634,36 @@ TEST_F(Tesla221AutoFullTest, ModelSXIsNotAffected) {
 }
 
 TEST_F(Tesla221AutoFullTest, DwellSurvivesMillisWraparound) {
-  time_ms_ = 0xFFFFFFFFull - 30000;
+  time_ms_ = 0xFFFFFFFFull - 5000;  // the 10 s dwell crosses the millis wraparound
   set_millis64(time_ms_);
   set_tesla_221_auto_mode(1, false);
-  Run(10000, 0, 60);
+  Run(10000, 0, 10);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  Step(10000, 0);
+  EXPECT_EQ(pack_->get_221_test_mode(), 1);
+}
+
+// Scaled SOC at 100 % while the real SOC is below 100 % (SOC scaling upper bound below 100 %): no auto full mode.
+TEST_F(Tesla221AutoFullTest, ScaledFullWithRealSocBelow100DoesNotSwitch) {
+  set_tesla_221_auto_mode(2, false);
+  Run(10000, 0, 120, 9890);  // 100.00 % scaled, 98.90 % real
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  EXPECT_EQ(pack_->get_221_commanded_mode(), 0);
+  EXPECT_EQ(datalayer.battery.status.real_soc, 9890);
+
+  // Real SOC reaching 100 % starts the dwell.
+  Run(10000, 0, 10);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  Step(10000, 0);
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+}
+
+// The real SOC dropping below 100 % during the dwell restarts it, even while the scaled SOC stays at 100 %.
+TEST_F(Tesla221AutoFullTest, DwellResetsWhenRealSocDropsBelow100) {
+  set_tesla_221_auto_mode(1, false);
+  Run(10000, 0, 6);
+  Step(10000, 0, 9990);
+  Run(10000, 0, 10);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   Step(10000, 0);
   EXPECT_EQ(pack_->get_221_test_mode(), 1);
