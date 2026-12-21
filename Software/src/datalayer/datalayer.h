@@ -24,6 +24,7 @@ enum class BalancingInconclusive : uint8_t {
   None = 0,
   RestTooShort = 1,  // The rest ended before the minimum measuring time
   SmallSpread = 2,   // Cells were already within the noise of each other at the baseline
+  MedianSag = 3,     // The median cell fell too fast (pack sag) to tell balancing from sag
 };
 struct BalancingInference {
   BalancingRestPhase phase = BalancingRestPhase::Unavailable;
