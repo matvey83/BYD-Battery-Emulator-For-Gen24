@@ -283,8 +283,9 @@ class TeslaBattery : public CanBattery {
   uint32_t seen_manual_221_seq = 0;
   uint32_t seen_auto_221_setting_seq = 0;
   bool auto_221_active = false;        // Accessory/Conditioning was entered by the automation
-  bool manual_drive_override = false;  // user picked Drive at >= 98 % scaled SOC: don't auto-switch until < 98 %
-  bool auto_221_full_timing = false;   // dwell at 100 % scaled SOC and < 3 A in progress
+  bool manual_drive_override = false;  // user picked Drive while full: hold off until real SOC < 98 % and top cell low
+  uint16_t auto_221_entry_real_soc = 0;  // real SOC (0.01 %) when the automation entered; a 2 % drop exits
+  bool auto_221_full_timing = false;     // dwell while full and < 1 A in progress
   uint32_t auto_221_full_since_ms = 0;
   bool auto_221_current_exit_timing = false;  // >= 3 A charge or discharge in progress while auto-active
   uint32_t auto_221_current_exit_since_ms = 0;

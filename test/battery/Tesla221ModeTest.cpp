@@ -344,8 +344,8 @@ TEST_F(Tesla221ModeTest, ChargeLimitIsZeroDuringShutdownAccessoryWithDriveSelect
 }
 
 // Auto full mode (setting T221FULL): switches the 0x221 mode test from Drive to Accessory or Conditioning after
-// 10 s at 100 % scaled SOC and 100 % real SOC and < 3 A, and back to Drive on >= 3 A charge or discharge for 5 s or
-// below 98 % scaled SOC.
+// 10 s with |current| < 1 A once the pack is full (100 % real SOC, or top cell >= 3550 mV LFP / 4150 mV NMC/NCA),
+// and back to Drive on >= 3 A charge or discharge for 5 s, a 2 % real SOC drop from entry, or shutdown.
 
 void set_millis64(uint64_t time);
 
@@ -376,6 +376,20 @@ CAN_frame AutoFullRealSoc(uint16_t real_soc) {
   return frame;
 }
 
+// 0x332 mux 1: max cell voltage starts at bit 2 (12 bits, 2 mV), min cell voltage is the next 12 bits.
+CAN_frame AutoFullCells(uint16_t max_mV, uint16_t min_mV) {
+  const uint16_t max_raw = max_mV / 2;
+  const uint16_t min_raw = min_mV / 2;
+  CAN_frame frame = {};
+  frame.ID = 0x332;
+  frame.DLC = 8;
+  frame.data.u8[0] = (uint8_t)(((max_raw & 0x3F) << 2) | 0x01);
+  frame.data.u8[1] = (uint8_t)((max_raw >> 6) & 0x3F);
+  frame.data.u8[2] = (uint8_t)(min_raw & 0xFF);
+  frame.data.u8[3] = (uint8_t)((min_raw >> 8) & 0x0F);
+  return frame;
+}
+
 class Tesla221AutoFullTest : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -387,6 +401,8 @@ class Tesla221AutoFullTest : public ::testing::Test {
     datalayer.battery.status.override_charge_power_W = kChargeW;
     set_tesla_221_auto_mode(0, false);
     set_tesla_221_disable_charge_in_non_drive(true);
+    saved_chemistry_ = datalayer.battery.info.chemistry;
+    datalayer.battery.info.chemistry = battery_chemistry_enum::NCA;
     time_ms_ = 1000000;
     set_millis64(time_ms_);
     pack_ = new TeslaBattery();
@@ -399,6 +415,7 @@ class Tesla221AutoFullTest : public ::testing::Test {
     delete pack_;
     user_selected_battery_type = saved_type_;
     datalayer.battery.status.reported_soc = 0;
+    datalayer.battery.info.chemistry = saved_chemistry_;
     datalayer.system.info.equipment_stop_active = false;
     datalayer.system.status.system_status = ACTIVE;
     datalayer.system.status.inverter_allows_contactor_closing = true;
@@ -408,6 +425,9 @@ class Tesla221AutoFullTest : public ::testing::Test {
   // The real SOC defaults to the scaled SOC (no SOC scaling); pass it to simulate SOC scaling.
   void Step(uint16_t soc, int16_t current_dA, int real_soc = -1) {
     datalayer.battery.status.reported_soc = soc;
+    if (cell_max_mV_ >= 0) {
+      pack_->handle_incoming_can_frame(AutoFullCells((uint16_t)cell_max_mV_, (uint16_t)(cell_max_mV_ - 20)));
+    }
     pack_->handle_incoming_can_frame(AutoFullRealSoc(real_soc < 0 ? soc : (uint16_t)real_soc));
     pack_->handle_incoming_can_frame(AutoFullCurrent(current_dA));
     pack_->update_values();
@@ -433,6 +453,8 @@ class Tesla221AutoFullTest : public ::testing::Test {
   TeslaBattery* pack_ = nullptr;
   BatteryType saved_type_ = BatteryType::None;
   uint64_t time_ms_ = 0;
+  int cell_max_mV_ = -1;  // >= 0: send a 0x332 mux 1 frame with this max cell voltage before each update
+  battery_chemistry_enum saved_chemistry_ = battery_chemistry_enum::NCA;
 };
 
 TEST_F(Tesla221AutoFullTest, DefaultOffNeverAutoSwitches) {
@@ -444,9 +466,9 @@ TEST_F(Tesla221AutoFullTest, DefaultOffNeverAutoSwitches) {
 
 TEST_F(Tesla221AutoFullTest, SwitchesToAccessoryAfter10sAndBlocksCharging) {
   set_tesla_221_auto_mode(1, false);
-  Run(10000, 10, 10);  // t = 0 .. 9 s
+  Run(10000, 9, 10);  // 0.9 A charge, t = 0 .. 9 s
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
-  Step(10000, -10);  // t = 10 s
+  Step(10000, -9);  // 0.9 A discharge, t = 10 s
   EXPECT_EQ(pack_->get_221_test_mode(), 1);
   EXPECT_EQ(pack_->get_221_commanded_mode(), 1);
   EXPECT_EQ(pack_->get_221_charge_block_mode(), 1);
@@ -463,11 +485,11 @@ TEST_F(Tesla221AutoFullTest, SwitchesToConditioningAfter10sAndBlocksCharging) {
   EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 0u);
 }
 
-TEST_F(Tesla221AutoFullTest, DwellResetsWhenCurrentReaches3A) {
+TEST_F(Tesla221AutoFullTest, DwellResetsWhenCurrentReaches1A) {
   set_tesla_221_auto_mode(1, false);
   Run(10000, 0, 6);
-  Step(10000, 29);  // 2.9 A charge: below 3 A, dwell continues
-  Step(10000, 30);  // 3.0 A charge: resets the dwell
+  Step(10000, 9);   // 0.9 A charge: below 1 A, dwell continues
+  Step(10000, 10);  // 1.0 A charge: resets the dwell
   Run(10000, 0, 10);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   Step(10000, 0);  // 10 s after the reset
@@ -505,11 +527,11 @@ TEST_F(Tesla221AutoFullTest, DischargeDwellRestartsWhenDischargeStops) {
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
 }
 
-TEST_F(Tesla221AutoFullTest, ReturnsToDriveImmediatelyBelow98Percent) {
-  EnterAuto(1);
-  Step(9800, 0);
+TEST_F(Tesla221AutoFullTest, ReturnsToDriveOn2PercentRealSocDropFromEntry) {
+  EnterAuto(1);   // entered at 100.00 % real SOC
+  Step(9810, 0);  // 1.90 % below entry (real SOC arrives in 0.1 % steps)
   EXPECT_EQ(pack_->get_221_test_mode(), 1);
-  Step(9799, 0);
+  Step(9800, 0);  // exactly 2.00 % below entry
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   EXPECT_EQ(pack_->get_221_commanded_mode(), 0);
 }
@@ -667,6 +689,120 @@ TEST_F(Tesla221AutoFullTest, DwellResetsWhenRealSocDropsBelow100) {
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   Step(10000, 0);
   EXPECT_EQ(pack_->get_221_test_mode(), 1);
+}
+
+// Entry needs |current| < 1.0 A for the whole 10 s dwell.
+TEST_F(Tesla221AutoFullTest, EntryNeedsCurrentBelow1A) {
+  set_tesla_221_auto_mode(2, false);
+  Run(10000, 10, 120);  // 1.0 A charge
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  Run(10000, 15, 120);  // 1.5 A charge
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  Run(10000, -10, 120);  // 1.0 A discharge
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  Run(10000, 9, 10);  // 0.9 A charge
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  Step(10000, 9);
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+}
+
+// LFP: top cell >= 3550 mV counts as full even below 100 % real SOC.
+TEST_F(Tesla221AutoFullTest, LfpTopCell3550mVEntersBelowFullRealSoc) {
+  datalayer.battery.info.chemistry = battery_chemistry_enum::LFP;
+  set_tesla_221_auto_mode(2, false);
+  cell_max_mV_ = 3548;
+  Run(9500, 0, 120, 9500);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  cell_max_mV_ = 3550;
+  Run(9500, 0, 10, 9500);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  Step(9500, 0, 9500);
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+}
+
+// NMC/NCA: top cell threshold is 4150 mV; 3550 mV is not full for NMC.
+TEST_F(Tesla221AutoFullTest, NmcTopCell4150mVEntersBelowFullRealSoc) {
+  datalayer.battery.info.chemistry = battery_chemistry_enum::NCA;
+  set_tesla_221_auto_mode(1, false);
+  cell_max_mV_ = 3560;
+  Run(9500, 0, 120, 9500);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  cell_max_mV_ = 4148;
+  Run(9500, 0, 120, 9500);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  cell_max_mV_ = 4150;
+  Run(9500, 0, 10, 9500);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  Step(9500, 0, 9500);
+  EXPECT_EQ(pack_->get_221_test_mode(), 1);
+}
+
+// 100 % real SOC still counts as full when the top cell is below the threshold. Scaled SOC is not required.
+TEST_F(Tesla221AutoFullTest, RealSoc100EntersWithTopCellBelowThreshold) {
+  datalayer.battery.info.chemistry = battery_chemistry_enum::LFP;
+  set_tesla_221_auto_mode(2, false);
+  cell_max_mV_ = 3500;
+  Run(9000, 0, 10, 10000);  // 90 % scaled, 100 % real
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  Step(9000, 0, 10000);
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+}
+
+// Imbalanced LFP pack: enters at 95 % real SOC with the top cell at 3560 mV and does not exit right away.
+TEST_F(Tesla221AutoFullTest, ImbalancedLfpEntersAndStaysActive) {
+  datalayer.battery.info.chemistry = battery_chemistry_enum::LFP;
+  set_tesla_221_auto_mode(2, false);
+  cell_max_mV_ = 3560;
+  Run(9500, 0, 10, 9500);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  Step(9500, 0, 9500);
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+  Run(9500, 0, 600, 9500);
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+  Run(9310, 0, 600, 9310);  // 1.90 % below entry: still active
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+  EXPECT_EQ(pack_->get_221_commanded_mode(), 2);
+  Step(9300, 0, 9300);  // 2.00 % below entry
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+}
+
+// Without any 0x332 cell voltage frame the top cell is unknown: no top-cell trigger, even for LFP.
+TEST_F(Tesla221AutoFullTest, NoTopCellTriggerBeforeFirstCellVoltageFrame) {
+  datalayer.battery.info.chemistry = battery_chemistry_enum::LFP;
+  set_tesla_221_auto_mode(2, false);
+  datalayer.battery.status.cell_max_voltage_mV = 3700;  // datalayer default before any frame
+  Run(9500, 0, 120, 9500);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+}
+
+// Manual Drive while full (top cell high, real SOC below 98 %) holds off until real SOC < 98 % AND the top cell
+// is below threshold - 50 mV.
+TEST_F(Tesla221AutoFullTest, ManualDriveHoldReleasesOnlyWhenSocAndTopCellBothLow) {
+  datalayer.battery.info.chemistry = battery_chemistry_enum::LFP;
+  set_tesla_221_auto_mode(2, false);
+  cell_max_mV_ = 3560;
+  Run(9500, 0, 11, 9500);
+  ASSERT_EQ(pack_->get_221_test_mode(), 2);
+  ASSERT_TRUE(pack_->set_221_test_mode(0));  // user clicks Drive while full
+  Run(9500, 0, 60, 9500);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  cell_max_mV_ = 3560;
+  Run(9700, 0, 60, 9700);  // real SOC < 98 %, top cell still high: hold stays
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  cell_max_mV_ = 3490;
+  Run(9850, 0, 60, 9850);  // top cell low, real SOC >= 98 %: hold stays
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  cell_max_mV_ = 3500;  // threshold - 50 mV: not below it
+  Run(9700, 0, 60, 9700);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  cell_max_mV_ = 3498;  // below threshold - 50 mV and real SOC < 98 %: released
+  Run(9700, 0, 30, 9700);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);  // not full any more, so no re-entry
+  cell_max_mV_ = 3560;
+  Run(9500, 0, 10, 9500);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  Step(9500, 0, 9500);
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
 }
 
 // Session-only testing toggle "Disable charging in ACCESSORY / CONDITIONING" (default on, not persisted).
