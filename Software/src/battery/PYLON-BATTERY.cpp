@@ -22,7 +22,7 @@ void PylonBattery::update_values() {
 
   datalayer_battery->status.max_discharge_power_W = current_dA_to_power_W(max_discharge_current_dA, voltage_dV);
 
-  // 0x4280/0x4281 byte 0/1 = 0xAA: the BMS forbids charging / discharging
+  // 0x4280/0x4281: 0xAA in byte 0 / byte 1 means the BMS forbids charging / discharging
   if (charge_forbidden == 0xAA) {
     datalayer_battery->status.max_charge_power_W = 0;
   }
