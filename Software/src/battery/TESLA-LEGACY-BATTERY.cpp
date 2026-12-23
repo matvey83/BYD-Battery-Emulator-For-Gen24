@@ -114,7 +114,14 @@ void TeslaLegacyBattery::update_values() {
     datalayer.battery.status.balancing_skip_settle_requested = false;
     balancing_detector.skip_settle(now_ms, datalayer.battery.status.balancing_inference);
   }
-  balancing_detector.update(millis(), datalayer.battery.status.current_dA, datalayer.battery.status.cell_voltages_mV,
+  // Legacy packs report the cells in 0x6F2, in steps of about 0.3 mV and stored in whole mV, so the
+  // detector gets those readings in 0.1 mV
+  uint16_t cells_dmV[MAX_AMOUNT_CELLS];
+  const uint8_t cell_count = std::min<uint8_t>(datalayer.battery.info.number_of_cells, MAX_AMOUNT_CELLS);
+  for (uint8_t i = 0; i < cell_count; i++) {
+    cells_dmV[i] = (uint16_t)(datalayer.battery.status.cell_voltages_mV[i] * 10);
+  }
+  balancing_detector.update(now_ms, datalayer.battery.status.current_dA, cells_dmV,
                             datalayer.battery.info.number_of_cells, 4000, datalayer.battery.status.balancing_inference);
 
   TeslaBattery::hold_energy(nominal_full_hold, nominal_full_x10_received,

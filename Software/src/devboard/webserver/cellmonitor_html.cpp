@@ -169,7 +169,7 @@ Y.style.background=k?'#0ff':I?I[1]:'#f90';Y.style.color=I&&I[1]=='#555'?'#fff':'
 B.hidden=!I;B.textContent=I?I[2]:'';
 // While settling, a button to start measuring now, for a pack that has been at rest for hours
 if(I&&j.i[0]==2){const k=document.createElement('button');k.textContent='Start measuring now';k.style.marginLeft='8px';
-k.onclick=()=>{if(window.confirm('Was the pack at rest for at least 2 hours?\nStarting early while the pack is still settling can trigger a false balancing reading.'))
+k.onclick=()=>{if(window.confirm('Has the pack been at rest, with no charging, for at least 1 hour?\nStarting early while the pack is still relaxing can trigger a false balancing reading.'))
 fetch(U.replace('?battery=','/skip_settle?battery=').replace('&data=1',''),{method:'POST'}).catch(()=>0).then(tick)};
 B.appendChild(k)}
 if(!d.length){p=-1;V.textContent='Value: ...';T.textContent=j.n?j.n+' cells configured, but cellvoltages not yet read':'Amount of cells unknown. Cellvoltages not yet read';return}
