@@ -1,7 +1,5 @@
 #include "ota_rollback.h"
 
-#include <Arduino.h>
-
 #include <esp_app_format.h>
 #include <esp_image_format.h>
 #include <esp_ota_ops.h>
@@ -100,9 +98,7 @@ void ota_confirm_service(void) {
   /* Everything expensive is behind the flag, so this costs one read on the
      millions of passes where nothing is owed. */
   if (ota_confirm_take_pending()) {
-    ota_confirm_write_begin();
     mark_ota_image_valid();
-    ota_confirm_write_end(millis());
   }
 }
 
