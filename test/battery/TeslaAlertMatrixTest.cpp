@@ -296,7 +296,7 @@ bool ResetRequestWasSent(TeslaBattery* pack) {
     pack->transmit_can(1000);
   }
   for (const CAN_frame& frame : get_transmitted_frames()) {
-    if (frame.ID == 0x602 && frame.data.u8[0] == 0x02 && frame.data.u8[1] == 0x27 && frame.data.u8[2] == 0x05) {
+    if (frame.ID == 0x602 && frame.data.u8[0] == 0x02 && frame.data.u8[1] == 0x10 && frame.data.u8[2] == 0x03) {
       return true;
     }
   }
