@@ -322,7 +322,7 @@ TEST_F(Tesla221ModeTest, ChargeLimitIsZeroDuringShutdownAccessoryWithDriveSelect
 
 // Auto full mode (setting T221FULL): once the pack tops out (100 % scaled or real SOC, top cell >= max - 100 mV,
 // or per-pack OV event), switches 0x221 from Drive to Conditioning after 3 min with |current| < 1 A.
-// Exits to Drive on 2 min continuous BMS_balanceState == IDLE (setting done), immediately on |current| >= 2 A,
+// Exits to Drive on 30 min continuous BMS_balanceState == IDLE (setting done), immediately on |current| >= 2 A,
 // on >= 2 % real SOC drop from entry, or on fault, shutdown, forced balancing, or CAN loss.
 
 void set_millis64(uint64_t time);
@@ -635,13 +635,13 @@ TEST_F(Tesla221AutoFullTest, ImmediateExitAt2ASymmetricAndStaysAt1Point9A) {
   EXPECT_EQ(datalayer.battery.status.max_charge_power_W, kChargeW);
 }
 
-// BMS_balanceState == IDLE continuously for 2 min exits to Drive and sets done.
-// BALANCING, VSH_TEST, invalid/unknown values, and unseen state reset the 2 min timer.
-TEST_F(Tesla221AutoFullTest, BalanceStateIdleExitsAfter2MinAndResetsOnOtherStates) {
+// BMS_balanceState == IDLE continuously for 30 min exits to Drive and sets done.
+// BALANCING, VSH_TEST, invalid/unknown values, and unseen state reset the 30 min timer.
+TEST_F(Tesla221AutoFullTest, BalanceStateIdleExitsAfter30MinAndResetsOnOtherStates) {
   EnterAuto();
 
   // Unseen balance state never exits.
-  Run(10000, 0, 150);
+  Run(10000, 0, 1900);
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
 
   // IDLE for 100 s, then BALANCING resets the timer.
@@ -666,11 +666,11 @@ TEST_F(Tesla221AutoFullTest, BalanceStateIdleExitsAfter2MinAndResetsOnOtherState
   Step(10000, 0);
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
 
-  // Continuous IDLE for 119 s stays in Conditioning; 120 s exits and sets Done.
+  // Continuous IDLE for 1799 s stays in Conditioning; 1800 s exits and sets Done.
   pack_->handle_incoming_can_frame(AutoFullBalanceState(0));  // IDLE
-  Run(10000, 0, 120);                                         // t = 0..119 s
+  Run(10000, 0, 1800);                                        // t = 0..1799 s
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
-  Step(10000, 0);  // t = 120 s
+  Step(10000, 0);  // t = 1800 s
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   EXPECT_EQ(pack_->get_221_commanded_mode(), 0);
   EXPECT_STREQ(pack_->get_221_auto_status_text(), "Done");
@@ -685,7 +685,7 @@ TEST_F(Tesla221AutoFullTest, BalanceStateIdleExitsAfter2MinAndResetsOnOtherState
 TEST_F(Tesla221AutoFullTest, DoneAndToppedOutClearOn2PercentRealSocDrop) {
   EnterAuto();  // entered at 100.00 % real SOC
   pack_->handle_incoming_can_frame(AutoFullBalanceState(0));
-  Run(10000, 0, 121);
+  Run(10000, 0, 1801);
   ASSERT_STREQ(pack_->get_221_auto_status_text(), "Done");
 
   // 1.90 % drop keeps Done.
@@ -717,7 +717,7 @@ TEST_F(Tesla221AutoFullTest, DoneAndToppedOutClearOn2AChargeFor30s) {
   // Relax cell voltage so we can observe topped_out clearing cleanly to Idle.
   cell_max_mV_ = 3450;
   pack_->handle_incoming_can_frame(AutoFullBalanceState(0));
-  Run(9500, 0, 121, 9500);
+  Run(9500, 0, 1801, 9500);
   ASSERT_STREQ(pack_->get_221_auto_status_text(), "Done");
 
   // 1.9 A charge for 40 s does NOT clear Done.
@@ -834,7 +834,7 @@ TEST_F(Tesla221AutoFullTest, ManualConditioningIsNotExitedByIdleOrCurrent) {
   tesla_221_auto_mode = 2;
   ASSERT_TRUE(pack_->set_221_test_mode(2));                   // manual Conditioning
   pack_->handle_incoming_can_frame(AutoFullBalanceState(0));  // IDLE
-  Run(10000, 0, 150);                                         // > 2 min IDLE must not exit manual Conditioning
+  Run(10000, 0, 1900);                                        // > 30 min IDLE must not exit manual Conditioning
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
   Run(10000, 60, 10);
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
@@ -961,7 +961,7 @@ TEST_F(Tesla221AutoFullTest, AdvancedHtmlRendersAutoConditioningStatusPerPack) {
   EXPECT_TRUE(has_text("Auto Conditioning: Conditioning"));
 
   pack_->handle_incoming_can_frame(AutoFullBalanceState(0));
-  Run(10000, 0, 121);
+  Run(10000, 0, 1801);
   EXPECT_TRUE(has_text("Auto Conditioning: Done"));
 }
 

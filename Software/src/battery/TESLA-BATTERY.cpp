@@ -3272,7 +3272,7 @@ namespace {
 // Manually selected 0x221 mode (NVS key T221MODE): 0 Drive, 2 Conditioning.
 std::atomic<uint8_t> tesla_221_manual_mode{0};
 constexpr uint32_t AUTO_221_FULL_DWELL_MS = 180000;         // 3 min topped out and < 1 A before switching
-constexpr uint32_t AUTO_221_IDLE_EXIT_DWELL_MS = 120000;    // 2 min continuous BMS_balanceState == IDLE to exit
+constexpr uint32_t AUTO_221_IDLE_EXIT_DWELL_MS = 1800000;   // 30 min continuous BMS_balanceState == IDLE to exit
 constexpr uint32_t AUTO_221_CHARGE_CLEAR_DWELL_MS = 30000;  // 30 s of >= 2 A charge clears done & topped_out
 constexpr int16_t AUTO_221_ENTRY_CURRENT_LIMIT_DA = 10;     // 1.0 A: entry needs |current| < 1.0 A
 constexpr int16_t AUTO_221_EXIT_CURRENT_LIMIT_DA = 20;      // 2.0 A: immediate exit on |current| >= 2.0 A
