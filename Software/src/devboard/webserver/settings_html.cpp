@@ -533,8 +533,8 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
   if (var == "T221FULL") {
     // Same mapping as init_stored_settings(): only 2 shows Conditioning, anything else Off.
     const bool conditioning = normalize_tesla_221_auto_mode(settings.getUInt("T221FULL", 0)) == 2;
-    return String("<option value='0'") + (conditioning ? "" : " selected") + ">Off</option><option value='2'" +
-           (conditioning ? " selected" : "") + ">Switch to CONDITIONING (keep contactors closed)</option>";
+    return String("<option value='0'") + (conditioning ? "" : " selected") + ">Disabled</option><option value='2'" +
+           (conditioning ? " selected" : "") + ">CONDITIONING mode</option>";
   }
 
   if (var == "BATT3COMM") {
@@ -2569,10 +2569,16 @@ String qnhck_zero_text(uint16_t zero_mV) {
         <h3>Tesla balancing</h3>
         <div style='display: grid; grid-template-columns: 1fr 1.5fr; gap: 10px; align-items: center;'>
 
-        <label for='T221FULL'>When the battery is full: </label>
+        <label for='T221FULL'>Balance pack when full: </label>
         <select name='T221FULL' id='T221FULL'>
             %T221FULL%
         </select>
+
+        <div style='grid-column: 1 / -1; margin: 0 0 6px; color: darkgrey; font-size: 0.9em; line-height: 1.4;'>
+            Enters CONDITIONING (0 W charge limit) after 3 min at |current| &lt; 1 A once SOC hits 100% or max cell
+            reaches 3.55 V (LFP) / 4.15 V (NCA/NCM) or OV. Exits to DRIVE immediately at |current| &gt;= 2 A or after
+            2 min idle.
+        </div>
 
         </div>
         </div>
