@@ -14,16 +14,14 @@
    falling clearly faster than the median, and the higher a cell started the more it fell.
 
    update() runs once a second. Each cell is smoothed (about 30 s) against 1-2 mV of ADC noise. A
-   rest starts when the current drops below 1 A; the first 60 minutes are skipped so the relaxation
+   rest starts when the current drops below 2 A; the first 45 minutes are skipped so the relaxation
    after charging does not look like balancing, then the baseline is taken. From 2 hours of
-   measuring on, the verdict is worked out once a minute. When the median cell falls faster than
-   15 mV/h the pack is sagging off the top knee, which shrinks the spread like balancing does, so the
-   verdict is inconclusive (MedianSag). Current coming back ends the rest; the
+   measuring on, the verdict is worked out once a minute. Current coming back ends the rest; the
    verdict stays on show, marked as from the last rest. */
 class BalancingDetector {
  public:
-  static constexpr int32_t REST_CURRENT_dA = 10;  // At rest while |current| < 1.0 A
-  static constexpr uint32_t SETTLE_S = 60u * 60u;
+  static constexpr int32_t REST_CURRENT_dA = 20;
+  static constexpr uint32_t SETTLE_S = 45u * 60u;
   static constexpr uint32_t MIN_MEASURE_S = 2u * 60u * 60u;
   static constexpr uint32_t EVALUATE_EVERY_S = 60u;
   static constexpr uint16_t GATE_HYSTERESIS_mV = 10;   // Once passed, the voltage gate closes this far below
@@ -31,8 +29,7 @@ class BalancingDetector {
   static constexpr uint16_t HIGH_ABOVE_MEDIAN_mV = 5;  // A high cell, at the baseline
   static constexpr int32_t HIGH_DROP_dmV = 30;         // High cells fall 3 mV more than the median
   static constexpr int32_t SPREAD_NOISE_mV = 2;
-  static constexpr float MAX_CORRELATION = -0.3f;            // Start voltage against change, over all cells
-  static constexpr int32_t MAX_MEDIAN_DROP_dmV_PER_H = 150;  // Median falling faster is pack sag, 15.0 mV/h
+  static constexpr float MAX_CORRELATION = -0.3f;  // Start voltage against change, over all cells
 
   // Starts a new measuring window from now, without waiting out the settling time again. Only does
   // something once the rest has settled and is measuring; while settling or not at rest it changes
@@ -207,14 +204,9 @@ class BalancingDetector {
     out.reason = BalancingInconclusive::None;
     const bool spread_falls =
         out.spread_end_mV + SPREAD_NOISE_mV <= spread_start_mV_ && max_spread_mV_ <= spread_start_mV_ + SPREAD_NOISE_mV;
-    const bool median_sags =
-        median < 0 && (int64_t)(-median) * 3600 > (int64_t)MAX_MEDIAN_DROP_dmV_PER_H * (int64_t)window_s;
     if (spread_start_mV_ < MIN_SPREAD_mV || high_count == 0) {
       out.verdict = BalancingVerdict::Inconclusive;
       out.reason = BalancingInconclusive::SmallSpread;
-    } else if (median_sags) {
-      out.verdict = BalancingVerdict::Inconclusive;
-      out.reason = BalancingInconclusive::MedianSag;
     } else if (spread_falls && high_sum / high_count - median <= -HIGH_DROP_dmV && correlation <= MAX_CORRELATION) {
       out.verdict = BalancingVerdict::Detected;
     } else {
