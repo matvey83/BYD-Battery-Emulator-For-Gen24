@@ -1,5 +1,6 @@
 #ifndef TESLA_BATTERY_H
 #define TESLA_BATTERY_H
+#include <atomic>
 #include "../datalayer/datalayer.h"
 #include "../datalayer/datalayer_extended.h"
 #include "TESLA-HTML.h"
@@ -70,6 +71,16 @@ class TeslaBattery : public UdsCanBattery {
   bool supports_charged_energy() { return true; }
 
   bool supports_manual_balancing() { return true; }
+
+  // 0x221 mode test (Model 3/Y only; Model S/X use the same driver but are excluded)
+  bool supports_221_mode_test() override { return user_selected_battery_type == BatteryType::TeslaModel3Y; }
+  bool set_221_test_mode(uint8_t mode) override;
+  uint8_t get_221_test_mode() override;
+  uint8_t get_221_commanded_mode() override;
+  bool get_221_charge_blocked() override;
+  uint8_t get_tesla_bms_hv_state() override { return BMS_hvState; }
+  uint8_t get_tesla_bms_state() override { return BMS_state; }
+  uint8_t get_tesla_bms_contactor_state() override { return BMS_contactorState; }
 
   BatteryHtmlRenderer& get_status_renderer() override { return renderer; }
 
@@ -272,6 +283,24 @@ class TeslaBattery : public UdsCanBattery {
   static const uint8_t CAR_DRIVE = 1;
   static const uint8_t ACCESSORY = 2;
   static const uint8_t GOING_DOWN = 3;
+  static const uint8_t CONDITIONING = 4;
+  // 0x221 mode test selection (Drive or Conditioning). Written by the web task, read by update_values().
+  // Seeded at construction from the persisted manual selection (NVS key T221MODE), Drive by default.
+  std::atomic<uint8_t> test_221_mode{initial_221_test_mode()};
+  // Auto full mode (persisted setting T221FULL). The web task only bumps the sequence counters; update_values()
+  // (battery task) owns test_221_mode changes made by the automation and all the state below.
+  std::atomic<uint32_t> manual_221_seq{0};  // incremented by every manual set_221_test_mode() call
+  uint32_t seen_manual_221_seq = 0;
+  uint32_t seen_auto_221_setting_seq = 0;
+  bool auto_221_active = false;        // Conditioning was entered by the automation
+  bool manual_drive_override = false;  // user picked Drive while full: hold off until real SOC < 98 % and top cell low
+  uint16_t auto_221_entry_real_soc = 0;  // real SOC (0.01 %) when the automation entered; a 2 % drop exits
+  bool auto_221_full_timing = false;     // dwell while full and < 1 A in progress
+  uint32_t auto_221_full_since_ms = 0;
+  bool auto_221_current_exit_timing = false;  // >= 3 A charge or discharge in progress while auto-active
+  uint32_t auto_221_current_exit_since_ms = 0;
+  void update_221_auto_mode();
+  static uint8_t initial_221_test_mode();
   uint8_t powerDownSeconds = 9;  // Car power down (i.e. contactor open) tracking timer, 3 seconds per sendingState
   //0x2E1 VCFRONT_status, 6 mux tracker
   uint8_t muxNumber_TESLA_2E1 = 0;
@@ -366,6 +395,22 @@ class TeslaBattery : public UdsCanBattery {
                                         .DLC = 8,
                                         .ID = 0x221,
                                         .data = {0x41, 0x05, 0x55, 0x55, 0x01, 0x00, 0x04, 0x18}};
+
+  //0x221 VCFRONT_LVPowerState "Conditioning" (0x221 mode test): DRIVE LV-rail bytes with
+  //VCFRONT_vehiclePowerState VEHICLE_POWER_STATE_CONDITIONING (1, bits 5-6): "cycle_time" 50ms each mux/LVPowerStateIndex, VCFRONT_LVPowerStateChecksum/VCFRONT_LVPowerStateCounter generated via generateMuxFrameCounterChecksum
+  CAN_frame TESLA_221_CONDITIONING_Mux0 = {.FD = false,
+                                           .ext_ID = false,
+                                           .DLC = 8,
+                                           .ID = 0x221,
+                                           .data = {0x20, 0x55, 0x55, 0x15, 0x54, 0x51, 0xF1, 0x00}};
+
+  //0x221 VCFRONT_LVPowerState "Conditioning" (0x221 mode test)
+  //VCFRONT_vehiclePowerState VEHICLE_POWER_STATE_CONDITIONING (1, bits 5-6) (Mux1, Counter 0): "cycle_time" 50ms each mux/LVPowerStateIndex, VCFRONT_LVPowerStateChecksum/VCFRONT_LVPowerStateCounter generated via generateMuxFrameCounterChecksum
+  CAN_frame TESLA_221_CONDITIONING_Mux1 = {.FD = false,
+                                           .ext_ID = false,
+                                           .DLC = 8,
+                                           .ID = 0x221,
+                                           .data = {0x21, 0x05, 0x55, 0x05, 0x00, 0x00, 0x00, 0x00}};
 
   //0x221 VCFRONT_LVPowerState "Going Down"
   //VCFRONT_vehiclePowerState VEHICLE_POWER_STATE_OFF, key parts GOING_DOWN (Mux0, Counter 15): "cycle_time" 50ms each mux/LVPowerStateIndex, VCFRONT_LVPowerStateChecksum/VCFRONT_LVPowerStateCounter generated via generateMuxFrameCounterChecksum
@@ -1304,5 +1349,17 @@ class TeslaBattery : public UdsCanBattery {
   bool CP_a095_thermalDcLimitActive = false;
   bool CP_a096_pilotWake = false;
 };
+
+// Auto full mode setting (persisted, key T221FULL): 0 off, 2 Conditioning (legacy 1 = Accessory is read as 2).
+// Default 0.
+uint8_t get_tesla_221_auto_mode();
+// Stores the value in RAM and, with persist set, in NVS. Notifies every Tesla pack of the change.
+void set_tesla_221_auto_mode(uint8_t mode, bool persist);
+
+// Manually selected 0x221 mode test selection (persisted, key T221MODE): 0 Drive, 2 Conditioning (legacy
+// 1 = Accessory boots as Drive). Default 0. Seeds test_221_mode of every Tesla pack constructed afterwards.
+uint8_t get_tesla_221_manual_mode();
+// Stores the value in RAM and, with persist set, in NVS. Call only for manual web selections.
+void set_tesla_221_manual_mode(uint8_t mode, bool persist);
 
 #endif
