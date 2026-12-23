@@ -167,6 +167,11 @@ const k=b.some(x=>x),I=!k&&j.i&&R(j.i,j.d.length?Math.max(...j.d)-Math.min(...j.
 Y.textContent=k?(j.p?'Pending':'Balancing'):I?I[0]:j.a?'Balancing is active now!':'';
 Y.style.background=k?'#0ff':I?I[1]:'#f90';Y.style.color=I&&I[1]=='#555'?'#fff':'#000';Y.hidden=!Y.textContent;
 B.hidden=!I;B.textContent=I?I[2]:'';
+// While settling, a button to start measuring now, for a pack that has been at rest for hours
+if(I&&j.i[0]==2){const k=document.createElement('button');k.textContent='Start measuring now';k.style.marginLeft='8px';
+k.onclick=()=>{if(window.confirm('Was the pack at rest for at least 2 hours?\nStarting early while the pack is still settling can trigger a false balancing reading.'))
+fetch(U.replace('?battery=','/skip_settle?battery=').replace('&data=1',''),{method:'POST'}).catch(()=>0).then(tick)};
+B.appendChild(k)}
 if(!d.length){p=-1;V.textContent='Value: ...';T.textContent=j.n?j.n+' cells configured, but cellvoltages not yet read':'Amount of cells unknown. Cellvoltages not yet read';return}
 const mn=Math.min(...d),mx=Math.max(...d),lo=mn-20,sc=180/(mx-mn+40);
 T.innerHTML='Min/Max: '+mn+'/'+mx+' mV<br>Delta: '+(mx-mn)+' mV'+(j.a&&!j.i?' (balancing now!)':'');

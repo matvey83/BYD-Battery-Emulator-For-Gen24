@@ -239,6 +239,9 @@ struct DATALAYER_BATTERY_STATUS_TYPE {
   CellBalancingStatus cell_balancing_status;
   /** Balancing inferred from a long rest, see BalancingInference. Unavailable on most batteries */
   BalancingInference balancing_inference;
+  /** Set by the web server ("Start measuring now"); the battery that runs the detector takes it on
+   * its next update and starts measuring if the rest is settling */
+  volatile bool balancing_skip_settle_requested = false;
 };
 
 struct DATALAYER_BATTERY_SETTINGS_TYPE {

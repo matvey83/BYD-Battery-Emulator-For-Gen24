@@ -646,6 +646,34 @@ void init_webserver() {
   def_route_with_auth("/cellmonitor", server, HTTP_GET,
                       [](AsyncWebServerRequest* request) { send_cellmonitor_page(request); });
 
+  // "Start measuring now" on the cell monitor: asks the selected battery's rest detector to take
+  // its baseline now instead of waiting out the settling time. 204 when the request was passed on,
+  // 400 for a bad selection, a battery that is not configured, or one that runs no detector
+  def_route_with_auth("/cellmonitor/skip_settle", server, HTTP_POST, [](AsyncWebServerRequest* request) {
+    unsigned selected = 0;
+    if (request->hasParam("battery")) {
+      const String value = request->getParam("battery")->value();
+      if (value.length() != 1 || value[0] < '1' || value[0] > '3') {
+        request->send(400, "text/plain", "Invalid battery selection.");
+        return;
+      }
+      selected = value[0] - '1';
+    }
+    DATALAYER_BATTERY_TYPE* pack = selected == 1   ? &datalayer.battery2
+                                   : selected == 2 ? &datalayer.battery3
+                                                   : &datalayer.battery;
+    if ((selected == 1 && battery2 == nullptr) || (selected == 2 && battery3 == nullptr)) {
+      request->send(400, "text/plain", "This battery is not configured.");
+      return;
+    }
+    if (pack->status.balancing_inference.phase == BalancingRestPhase::Unavailable) {
+      request->send(400, "text/plain", "This battery does not run balancing detection.");
+      return;
+    }
+    pack->status.balancing_skip_settle_requested = true;
+    request->send(204);
+  });
+
   // Route for going to event log web page
   def_route_with_auth("/events", server, HTTP_GET, [](AsyncWebServerRequest* request) { send_events_page(request); });
 

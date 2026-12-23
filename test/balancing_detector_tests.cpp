@@ -495,3 +495,141 @@ TEST(BalancingDetector, LfpBalancingWithSlowMedianDriftIsDetected) {
   EXPECT_EQ(pack.out.verdict, BalancingVerdict::Detected);
   EXPECT_EQ(pack.out.reason, BalancingInconclusive::None);
 }
+
+// Slow bleed, modeled on Matvey's 82 kWh non-LFP pack resting overnight (CONDITIONING, -0.19 A):
+// over 16.7 h the spread fell 25.9 -> 14 mV, the median 32.3 mV, the top cells fell about 0.3-0.4
+// mV/h against the median (cell 21 -0.38 mV/h) and the bottom cells rose about as much, the cells
+// moving towards the median in proportion to how far they started from it. Ten high cells start
+// about 12 mV above the median, ten low cells about 12 mV below, the rest within a few mV of it.
+// proportion: share of its offset a cell loses per hour (0.38 mV/h of 12 mV is about 0.032).
+static void run_slow(Pack& pack, uint32_t seconds, float proportion, float drift_mV_h = -1.94f,
+                     bool correlated = true) {
+  for (uint32_t s = 0; s < seconds; s++, pack.now_s++) {
+    const float hours = pack.now_s / 3600.0f;
+    for (uint8_t i = 0; i < CELLS; i++) {
+      // Uncorrelated: the same offsets, but which cell has which is shuffled
+      auto offset_of = [](uint8_t k) {
+        return (k % 10 == 3 ? 12.0f : k % 10 == 7 ? -12.0f : 0.0f) + (k % 4) * 0.7f - 1.0f;
+      };
+      // Uncorrelated: the cell starts at its own offset, but moves as if it had another cell's
+      const float change = offset_of(correlated ? i : (uint8_t)((i * 37) % CELLS));
+      const float mV = 4100.0f + offset_of(i) - change * proportion * hours + drift_mV_h * hours +
+                       (int)((pack.now_s * 7 + i * 13) % 3) - 1;
+      pack.cells[i] = (uint16_t)(mV + 0.5f);
+    }
+    pack.detector.update(pack.now_s * 1000u, 0, pack.cells, CELLS, THRESHOLD, pack.out);
+  }
+}
+
+constexpr float OVERNIGHT_PROPORTION = 0.38f / 12.0f;
+
+TEST(BalancingDetector, SlowProportionalBleedIsDetected) {
+  for (uint32_t measure_h : {4u, 5u}) {
+    Pack pack;
+    run_slow(pack, BalancingDetector::SETTLE_S + measure_h * HOUR, OVERNIGHT_PROPORTION);
+    EXPECT_EQ(pack.out.phase, BalancingRestPhase::Measuring);
+    EXPECT_LT(pack.out.high_dV_dmV, pack.out.median_dV_dmV - BalancingDetector::SLOW_HIGH_DROP_dmV);
+    EXPECT_GT(pack.out.high_dV_dmV, pack.out.median_dV_dmV - BalancingDetector::HIGH_DROP_dmV)
+        << "the first rule alone would not see this";
+    EXPECT_EQ(pack.out.verdict, BalancingVerdict::Detected) << measure_h << " h";
+  }
+}
+
+TEST(BalancingDetector, SlowBleedIsNotDetectedBeforeTheDropReachesOneMillivolt) {
+  Pack pack;
+  run_slow(pack, BalancingDetector::SETTLE_S + 2 * HOUR, OVERNIGHT_PROPORTION);
+  EXPECT_EQ(pack.out.phase, BalancingRestPhase::Measuring);
+  EXPECT_NE(pack.out.verdict, BalancingVerdict::Detected);  // High cells under 1.0 mV below the median
+}
+
+TEST(BalancingDetector, SlowFlatNoiseIsNotBalancing) {
+  Pack pack;
+  run_slow(pack, BalancingDetector::SETTLE_S + 4 * HOUR, 0.0f);
+  EXPECT_EQ(pack.out.verdict, BalancingVerdict::NotDetected);
+}
+
+TEST(BalancingDetector, SlowUncorrelatedChangesAreNotBalancing) {
+  Pack pack;
+  // The same spread of changes as the slow bleed, but not tied to where each cell started
+  run_slow(pack, BalancingDetector::SETTLE_S + 4 * HOUR, OVERNIGHT_PROPORTION, -1.94f, false);
+  EXPECT_NE(pack.out.verdict, BalancingVerdict::Detected);
+}
+
+TEST(BalancingDetector, SlowProportionalSagIsInconclusive) {
+  Pack pack;
+  // Proportional like balancing, but the median falls faster than 15 mV/h
+  run_slow(pack, BalancingDetector::SETTLE_S + 4 * HOUR, OVERNIGHT_PROPORTION, -20.0f);
+  EXPECT_EQ(pack.out.verdict, BalancingVerdict::Inconclusive);
+  EXPECT_EQ(pack.out.reason, BalancingInconclusive::MedianSag);
+}
+
+TEST(BalancingDetector, SkipSettleStartsMeasuringWhileSettling) {
+  Pack pack;
+  pack.bleed_mV_h = -2.0f;
+  pack.run(20 * 60);
+  ASSERT_EQ(pack.out.phase, BalancingRestPhase::Settling);
+  pack.detector.skip_settle(pack.now_s * 1000u, pack.out);
+  EXPECT_EQ(pack.out.phase, BalancingRestPhase::Measuring);
+  EXPECT_EQ(pack.out.phase_s, 0u);
+
+  pack.run(1);
+  EXPECT_EQ(pack.out.phase, BalancingRestPhase::Measuring);  // Settling is not waited out
+  EXPECT_LE(pack.out.phase_s, 1u);
+  pack.run(2 * HOUR + 2 * 60);
+  EXPECT_EQ(pack.out.phase, BalancingRestPhase::Measuring);
+  EXPECT_EQ(pack.out.verdict, BalancingVerdict::Detected);  // Judged against the baseline taken at the skip
+  EXPECT_GE(pack.out.window_s, 2 * HOUR);
+  EXPECT_LT(pack.out.window_s, 2 * HOUR + 3 * 60);
+}
+
+TEST(BalancingDetector, SkipSettleDoesNothingOutsideSettling) {
+  // Not at rest
+  Pack idle;
+  idle.detector.skip_settle(0, idle.out);
+  idle.run(1, 50);
+  ASSERT_EQ(idle.out.phase, BalancingRestPhase::NotAtRest);
+  idle.detector.skip_settle(idle.now_s * 1000u, idle.out);
+  EXPECT_EQ(idle.out.phase, BalancingRestPhase::NotAtRest);
+  idle.run(1);
+  EXPECT_EQ(idle.out.phase, BalancingRestPhase::Settling);
+  EXPECT_LE(idle.out.phase_s, 1u);  // The rest still settles from its start
+
+  // Measuring: the baseline and the window stay
+  Pack measuring;
+  measuring.bleed_mV_h = -2.0f;
+  measuring.run(BalancingDetector::SETTLE_S + HOUR);
+  ASSERT_EQ(measuring.out.phase, BalancingRestPhase::Measuring);
+  const uint32_t phase_s = measuring.out.phase_s;
+  measuring.detector.skip_settle(measuring.now_s * 1000u, measuring.out);
+  EXPECT_EQ(measuring.out.phase, BalancingRestPhase::Measuring);
+  EXPECT_EQ(measuring.out.phase_s, phase_s);
+  measuring.run(1);
+  EXPECT_EQ(measuring.out.phase_s, phase_s + 1);
+
+  // Below the voltage gate
+  Pack low;
+  low.bleed_mV_h = -2.0f;
+  low.base_mV = THRESHOLD - 40;
+  low.run(30 * 60);
+  ASSERT_EQ(low.out.phase, BalancingRestPhase::VoltageTooLow);
+  low.detector.skip_settle(low.now_s * 1000u, low.out);
+  EXPECT_EQ(low.out.phase, BalancingRestPhase::VoltageTooLow);
+  low.run(1);
+  EXPECT_EQ(low.out.phase, BalancingRestPhase::VoltageTooLow);
+}
+
+TEST(BalancingDetector, SkipSettleDoesNothingBeforeEveryCellWasRead) {
+  BalancingDetector detector;
+  BalancingInference out;
+  uint16_t cells[CELLS];
+  std::fill(cells, cells + CELLS, 4100);
+  cells[5] = 0;  // Never read since boot
+  for (uint32_t s = 0; s < 10 * 60; s++) {
+    detector.update(s * 1000u, 0, cells, CELLS, THRESHOLD, out);
+  }
+  ASSERT_EQ(out.phase, BalancingRestPhase::NotAtRest);
+  detector.skip_settle(10 * 60 * 1000u, out);
+  EXPECT_EQ(out.phase, BalancingRestPhase::NotAtRest);
+  detector.update(10 * 60 * 1000u, 0, cells, CELLS, THRESHOLD, out);
+  EXPECT_EQ(out.phase, BalancingRestPhase::NotAtRest);
+}

@@ -508,6 +508,12 @@ void TeslaBattery::
     balancing_detector.restart_measurement(now_ms, datalayer_battery->status.balancing_inference);
   }
   last_balancing_vehicle_state = vehicleState;
+  // "Start measuring now" from the cell monitor. Taken once, so a click made while not settling
+  // does not start measuring later
+  if (datalayer_battery->status.balancing_skip_settle_requested) {
+    datalayer_battery->status.balancing_skip_settle_requested = false;
+    balancing_detector.skip_settle(now_ms, datalayer_battery->status.balancing_inference);
+  }
   balancing_detector.update(now_ms, datalayer_battery->status.current_dA, datalayer_battery->status.cell_voltages_mV,
                             datalayer_battery->info.number_of_cells,
                             datalayer_battery->info.chemistry == battery_chemistry_enum::LFP ? 3350 : 4000,

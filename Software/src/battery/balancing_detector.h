@@ -33,6 +33,13 @@ class BalancingDetector {
   static constexpr int32_t SPREAD_NOISE_mV = 2;
   static constexpr float MAX_CORRELATION = -0.3f;            // Start voltage against change, over all cells
   static constexpr int32_t MAX_MEDIAN_DROP_dmV_PER_H = 150;  // Median falling faster is pack sag, 15.0 mV/h
+  // Slow bleed: a second, stricter way to Detected, for balancing that only moves the high cells a
+  // fraction of a mV an hour, which needs 1-2 mV of drop to clear the rule above. It asks for less
+  // drop, but for a clearly proportional pattern (stronger correlation) and a spread that shrinks
+  static constexpr int32_t SLOW_SPREAD_NOISE_dmV = 5;  // Spread shrank by at least 0.5 mV
+  static constexpr int32_t SLOW_SPREAD_RISE_dmV = 10;  // Spread never grew more than 1.0 mV past the start
+  static constexpr int32_t SLOW_HIGH_DROP_dmV = 10;    // High cells fell 1.0 mV more than the median
+  static constexpr float SLOW_MAX_CORRELATION = -0.65f;
 
   // Starts a new measuring window from now, without waiting out the settling time again. Only does
   // something once the rest has settled and is measuring; while settling or not at rest it changes
@@ -43,6 +50,18 @@ class BalancingDetector {
     }
     if (out.verdict != BalancingVerdict::None) {
       out.verdict_current = false;
+    }
+    take_baseline(now_ms);
+    out.phase = BalancingRestPhase::Measuring;
+    out.phase_s = 0;
+  }
+
+  // Takes the baseline now instead of waiting out the settling time, for a pack the user knows has
+  // been at rest for hours already. Only does something while the rest is settling; measuring, not
+  // at rest, below the voltage gate or before every cell was read it changes nothing.
+  void skip_settle(uint32_t now_ms, BalancingInference& out) {
+    if (!at_rest_ || measuring_ || out.phase != BalancingRestPhase::Settling) {
+      return;
     }
     take_baseline(now_ms);
     out.phase = BalancingRestPhase::Measuring;
@@ -126,7 +145,7 @@ class BalancingDetector {
 
     out.phase = BalancingRestPhase::Measuring;
     out.phase_s = (now_ms - baseline_ms_) / 1000u;
-    max_spread_mV_ = std::max(max_spread_mV_, spread_now_mV());
+    max_spread_dmV_ = std::max(max_spread_dmV_, spread_now_dmV());
     if (out.phase_s >= MIN_MEASURE_S && now_ms - last_evaluation_ms_ >= EVALUATE_EVERY_S * 1000u) {
       last_evaluation_ms_ = now_ms;
       evaluate(out.phase_s, out);
@@ -134,13 +153,17 @@ class BalancingDetector {
   }
 
  private:
-  uint16_t mV(uint8_t i) const { return (uint16_t)((ema_q8_[i] + 128) / 256); }
+  // Smoothed cell voltage in 0.1 mV. The baseline and the spreads are kept in 0.1 mV as well, so a
+  // slow bleed of a fraction of a mV an hour is not lost to whole-mV rounding (up to 0.5 mV a cell)
+  uint16_t dmV(uint8_t i) const { return (uint16_t)((ema_q8_[i] * 10 + 128) / 256); }
 
-  uint16_t spread_now_mV() const {
+  static uint16_t to_mV(uint16_t dmV) { return (uint16_t)((dmV + 5) / 10); }
+
+  uint16_t spread_now_dmV() const {
     uint16_t lo = UINT16_MAX, hi = 0;
     for (uint8_t i = 0; i < cells_; i++) {
-      lo = std::min(lo, mV(i));
-      hi = std::max(hi, mV(i));
+      lo = std::min(lo, dmV(i));
+      hi = std::max(hi, dmV(i));
     }
     return hi - lo;
   }
@@ -148,13 +171,13 @@ class BalancingDetector {
   void take_baseline(uint32_t now_ms) {
     uint16_t sorted[MAX_AMOUNT_CELLS];
     for (uint8_t i = 0; i < cells_; i++) {
-      baseline_mV_[i] = mV(i);
-      sorted[i] = baseline_mV_[i];
+      baseline_dmV_[i] = dmV(i);
+      sorted[i] = baseline_dmV_[i];
     }
     std::nth_element(sorted, sorted + cells_ / 2, sorted + cells_);
-    baseline_median_mV_ = sorted[cells_ / 2];
-    spread_start_mV_ = spread_now_mV();
-    max_spread_mV_ = spread_start_mV_;
+    baseline_median_dmV_ = sorted[cells_ / 2];
+    spread_start_dmV_ = spread_now_dmV();
+    max_spread_dmV_ = spread_start_dmV_;
     baseline_ms_ = now_ms;
     last_evaluation_ms_ = now_ms;
     measuring_ = true;
@@ -165,7 +188,7 @@ class BalancingDetector {
     int16_t dv[MAX_AMOUNT_CELLS];  // Change of each cell since the baseline, 0.1 mV
     int16_t sorted[MAX_AMOUNT_CELLS];
     for (uint8_t i = 0; i < cells_; i++) {
-      dv[i] = (int16_t)((ema_q8_[i] * 10 + 128) / 256 - (int32_t)baseline_mV_[i] * 10);
+      dv[i] = (int16_t)((int32_t)dmV(i) - (int32_t)baseline_dmV_[i]);
       sorted[i] = dv[i];
     }
     std::nth_element(sorted, sorted + cells_ / 2, sorted + cells_);
@@ -174,11 +197,11 @@ class BalancingDetector {
     int32_t high_sum = 0, high_count = 0;
     double sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
     for (uint8_t i = 0; i < cells_; i++) {
-      if (baseline_mV_[i] >= baseline_median_mV_ + HIGH_ABOVE_MEDIAN_mV) {
+      if (baseline_dmV_[i] >= baseline_median_dmV_ + HIGH_ABOVE_MEDIAN_mV * 10) {
         high_sum += dv[i];
         high_count++;
       }
-      const double x = baseline_mV_[i], y = dv[i];
+      const double x = baseline_dmV_[i], y = dv[i];
       sx += x;
       sy += y;
       sxx += x * x;
@@ -190,8 +213,8 @@ class BalancingDetector {
     const float correlation = (var_x > 0 && var_y > 0) ? (float)(cov / sqrt(var_x * var_y)) : 0.0f;
 
     out.window_s = window_s;
-    out.spread_start_mV = spread_start_mV_;
-    out.spread_end_mV = spread_now_mV();
+    out.spread_start_mV = to_mV(spread_start_dmV_);
+    out.spread_end_mV = to_mV(spread_now_dmV());
     out.median_dV_dmV = median;
     out.high_dV_dmV = high_count ? (int16_t)(high_sum / high_count) : 0;
     for (uint8_t k = 0; k < 3; k++) {  // The three cells that fell most against the median
@@ -205,17 +228,22 @@ class BalancingDetector {
     }
 
     out.reason = BalancingInconclusive::None;
-    const bool spread_falls =
-        out.spread_end_mV + SPREAD_NOISE_mV <= spread_start_mV_ && max_spread_mV_ <= spread_start_mV_ + SPREAD_NOISE_mV;
+    const uint16_t spread_end_dmV = spread_now_dmV();
+    const bool spread_falls = spread_end_dmV + SPREAD_NOISE_mV * 10 <= spread_start_dmV_ &&
+                              max_spread_dmV_ <= spread_start_dmV_ + SPREAD_NOISE_mV * 10;
+    const bool slow_spread_falls = spread_end_dmV + SLOW_SPREAD_NOISE_dmV <= spread_start_dmV_ &&
+                                   max_spread_dmV_ <= spread_start_dmV_ + SLOW_SPREAD_RISE_dmV;
     const bool median_sags =
         median < 0 && (int64_t)(-median) * 3600 > (int64_t)MAX_MEDIAN_DROP_dmV_PER_H * (int64_t)window_s;
-    if (spread_start_mV_ < MIN_SPREAD_mV || high_count == 0) {
+    if (spread_start_dmV_ < MIN_SPREAD_mV * 10 || high_count == 0) {
       out.verdict = BalancingVerdict::Inconclusive;
       out.reason = BalancingInconclusive::SmallSpread;
     } else if (median_sags) {
       out.verdict = BalancingVerdict::Inconclusive;
       out.reason = BalancingInconclusive::MedianSag;
-    } else if (spread_falls && high_sum / high_count - median <= -HIGH_DROP_dmV && correlation <= MAX_CORRELATION) {
+    } else if ((spread_falls && high_sum / high_count - median <= -HIGH_DROP_dmV && correlation <= MAX_CORRELATION) ||
+               (slow_spread_falls && high_sum / high_count - median <= -SLOW_HIGH_DROP_dmV &&
+                correlation <= SLOW_MAX_CORRELATION)) {
       out.verdict = BalancingVerdict::Detected;
     } else {
       out.verdict = BalancingVerdict::NotDetected;
@@ -236,14 +264,14 @@ class BalancingDetector {
     measuring_ = false;
   }
 
-  int32_t ema_q8_[MAX_AMOUNT_CELLS] = {};  // Smoothed cell voltage, mV * 256
-  uint16_t baseline_mV_[MAX_AMOUNT_CELLS] = {};
+  int32_t ema_q8_[MAX_AMOUNT_CELLS] = {};         // Smoothed cell voltage, mV * 256
+  uint16_t baseline_dmV_[MAX_AMOUNT_CELLS] = {};  // 0.1 mV
   uint32_t rest_start_ms_ = 0;
   uint32_t baseline_ms_ = 0;
   uint32_t last_evaluation_ms_ = 0;
-  uint16_t baseline_median_mV_ = 0;
-  uint16_t spread_start_mV_ = 0;
-  uint16_t max_spread_mV_ = 0;
+  uint16_t baseline_median_dmV_ = 0;  // 0.1 mV
+  uint16_t spread_start_dmV_ = 0;     // 0.1 mV
+  uint16_t max_spread_dmV_ = 0;       // 0.1 mV
   uint8_t cells_ = 0;
   bool at_rest_ = false;
   bool measuring_ = false;

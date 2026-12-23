@@ -107,6 +107,13 @@ void TeslaLegacyBattery::update_values() {
   datalayer.battery.status.current_dA = (battery_amps * 10);  //13.0A
 
   // Model S/X packs are NCA/NMC, so detection needs the highest cell at 4.00 V
+  const uint32_t now_ms = millis();
+  // "Start measuring now" from the cell monitor. Taken once, so a click made while not settling
+  // does not start measuring later
+  if (datalayer.battery.status.balancing_skip_settle_requested) {
+    datalayer.battery.status.balancing_skip_settle_requested = false;
+    balancing_detector.skip_settle(now_ms, datalayer.battery.status.balancing_inference);
+  }
   balancing_detector.update(millis(), datalayer.battery.status.current_dA, datalayer.battery.status.cell_voltages_mV,
                             datalayer.battery.info.number_of_cells, 4000, datalayer.battery.status.balancing_inference);
 
