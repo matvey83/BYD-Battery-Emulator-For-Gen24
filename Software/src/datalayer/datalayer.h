@@ -206,6 +206,9 @@ struct DATALAYER_BATTERY_STATUS_TYPE {
    * Not available for all battery manufacturers. Read and write with get() and set().
    */
   CellBalancingStatus cell_balancing_status;
+  /** The cell monitor's rest timer label for this pack, packed by rest_timer_pack_view(). Written
+   * once a second by the battery tick, read by the web task. 0 = waiting for the first reading. */
+  uint32_t rest_timer_view = 0;
 };
 
 struct DATALAYER_BATTERY_SETTINGS_TYPE {
