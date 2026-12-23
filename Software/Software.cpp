@@ -20,6 +20,7 @@
 #include "src/communication/rs485/comm_rs485.h"
 #include "src/datalayer/battery_aggregate.h"
 #include "src/datalayer/datalayer.h"
+#include "src/datalayer/rest_timer.h"
 #include "src/devboard/display/display.h"
 #include "src/devboard/espnow/espnow.h"
 #include "src/devboard/hal/board_config.h"
@@ -619,6 +620,17 @@ void core_loop(void*) {
       if (battery3) {
         battery3->update_values();
         check_parallel_battery_safety(3);
+      }
+      // Rest timers for the cell monitor, while the alive counters still show this second's
+      // refreshes: the safety check below counts them down.
+      if (battery) {
+        rest_timer_update(rest_timers[0], datalayer.battery, currentMillis);
+      }
+      if (battery2) {
+        rest_timer_update(rest_timers[1], datalayer.battery2, currentMillis);
+      }
+      if (battery3) {
+        rest_timer_update(rest_timers[2], datalayer.battery3, currentMillis);
       }
       update_calculated_values(currentMillis);
       update_machineryprotection(currentMillis);  // Check safeties

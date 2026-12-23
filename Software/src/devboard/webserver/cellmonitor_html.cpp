@@ -73,7 +73,8 @@ const char page_head[] = INDEX_HTML_SUBPAGE_STYLE
 // The middle badge is filled in by the script: balancing or pending bars, or a pack that reports
 // balancing without per cell flags.
 const char panel[] =
-    "<div class='battery-panel'><div id='volt'></div><div id='val'>Value: ...</div><div id='graph'></div>"
+    "<div class='battery-panel'><div id='volt'></div><div id='rest'></div><div id='val'>Value: ...</div><div "
+    "id='graph'></div>"
     "<div class='row'><span class='lgd' style='background:blue'>Idle</span>"
     "<span id='lgd' class='lgd' style='color:#000' hidden></span>"
     // Outlined rather than filled, the way a min/max bar is marked in the graph.
@@ -122,7 +123,7 @@ const char panel[] =
 // selected bar turns white whatever its colour: the lighter cyan a balancing bar used to get was
 // next to invisible on the two pixel wide bars of a phone.
 const char page_script[] = R"html(<script>
-const g=i=>document.getElementById(i),G=g('graph'),V=g('val'),C=g('cells'),T=g('volt'),Y=g('lgd'),P=G.parentNode;
+const g=i=>document.getElementById(i),G=g('graph'),V=g('val'),C=g('cells'),T=g('volt'),Y=g('lgd'),RT=g('rest'),P=G.parentNode;
 let d=[],b=[],B=[],K=[],R=[],p=-1,t,M,E=0,sLo=0,sHi=0,lo=0,sc=1,L='',Tx='',Q=J,F=0,busy=0;
 const GAP=6,PAD=4;
 const modulesRow=m=>m?'<br>Modules: '+m.length:'',
@@ -159,6 +160,7 @@ r.style.borderColor=mk?'red':b[i]?'#0ff':'';
 e.style.borderColor=mk?'red':'';
 H(i,i==p)},
 draw=j=>{
+if(RT.textContent!=j.rt)RT.textContent=j.rt;
 d=j.d;M=j.m;b=d.map(()=>0);j.b.forEach(i=>b[i]=1);
 const k=j.b.length>0;
 Y.textContent=k?(j.p?'Pending':'Balancing'):j.a?'Balancing is active now!':'';
