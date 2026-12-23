@@ -168,6 +168,10 @@ void init_stored_settings() {
   // Tesla Model 3/Y 0x221 auto full mode: 0 off, 1 Accessory, 2 Conditioning. Anything else boots as off.
   const uint32_t tesla_221_auto = settings.getUInt("T221FULL", 0);
   set_tesla_221_auto_mode(tesla_221_auto <= 2 ? (uint8_t)tesla_221_auto : 0, false);
+  // Tesla Model 3/Y 0x221 mode test: last manually selected mode, 0 Drive, 1 Accessory, 2 Conditioning.
+  // Anything else boots as Drive. Loaded before setup_battery() constructs the Tesla packs.
+  const uint32_t tesla_221_manual = settings.getUInt("T221MODE", 0);
+  set_tesla_221_manual_mode(tesla_221_manual <= 2 ? (uint8_t)tesla_221_manual : 0, false);
   user_selected_inverter_offgrid = settings.getBool("INVOFFGRID", false);
   user_selected_inverter_long_CAN_timeout = settings.getBool("SLOWCANINV", false);
   user_selected_LEAF_interlock_mandatory = settings.getBool("INTERLOCKREQ", false);

@@ -2761,6 +2761,8 @@ void TeslaBattery::setup(void) {  // Performs one time setup at startup
 namespace {
 // Auto full mode setting (NVS key T221FULL): 0 off, 1 Accessory, 2 Conditioning.
 std::atomic<uint8_t> tesla_221_auto_mode{0};
+// Manually selected 0x221 mode (NVS key T221MODE): 0 Drive, 1 Accessory, 2 Conditioning.
+std::atomic<uint8_t> tesla_221_manual_mode{0};
 // Incremented on every change of the setting, so each pack notices changes made from the web task.
 std::atomic<uint32_t> tesla_221_auto_mode_seq{0};
 constexpr uint32_t AUTO_221_FULL_DWELL_MS = 10000;  // 10 s pack full and < 1 A before switching
@@ -2807,6 +2809,39 @@ void set_tesla_221_auto_mode(uint8_t mode, bool persist) {
 #else
   (void)persist;
 #endif
+}
+
+uint8_t get_tesla_221_manual_mode() {
+  return tesla_221_manual_mode.load(std::memory_order_relaxed);
+}
+
+void set_tesla_221_manual_mode(uint8_t mode, bool persist) {
+  if (mode > 2) {
+    return;
+  }
+  tesla_221_manual_mode.store(mode, std::memory_order_relaxed);
+#ifndef UNIT_TEST
+  if (persist) {
+    BatteryEmulatorSettingsStore settings(false);
+    settings.saveUInt("T221MODE", mode);
+  }
+#else
+  (void)persist;
+#endif
+}
+
+uint8_t TeslaBattery::initial_221_test_mode() {
+  if (user_selected_battery_type != BatteryType::TeslaModel3Y) {
+    return CAR_DRIVE;
+  }
+  switch (tesla_221_manual_mode.load(std::memory_order_relaxed)) {
+    case 1:
+      return ACCESSORY;
+    case 2:
+      return CONDITIONING;
+    default:
+      return CAR_DRIVE;
+  }
 }
 
 void TeslaBattery::update_221_auto_mode() {

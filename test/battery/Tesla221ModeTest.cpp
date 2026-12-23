@@ -917,4 +917,121 @@ TEST_F(Tesla221AutoFullTest, ManualAccessoryAndConditioningDoNotReturnOnCurrent)
   EXPECT_EQ(pack_->get_221_commanded_mode(), 2);
 }
 
+// Persisted manual 0x221 mode (setting T221MODE): the last manual /tesla221Mode selection seeds test_221_mode
+// when the Tesla packs are constructed at boot. NVS itself is not available in host tests, so these tests drive
+// the RAM side of the same helpers comm_nvm.cpp (load, with the > 2 fallback) and /tesla221Mode (save) use.
+
+TEST(Tesla221ManualModePersist, DefaultIsDriveAndInvalidValuesAreIgnored) {
+  set_tesla_221_manual_mode(0, false);
+  EXPECT_EQ(get_tesla_221_manual_mode(), 0);
+  set_tesla_221_manual_mode(2, false);
+  set_tesla_221_manual_mode(3, false);
+  EXPECT_EQ(get_tesla_221_manual_mode(), 2);
+  set_tesla_221_manual_mode(99, false);
+  EXPECT_EQ(get_tesla_221_manual_mode(), 2);
+  // comm_nvm.cpp loads: value <= 2 ? value : 0, so a stored 3 or 99 boots as Drive.
+  for (uint32_t stored : {3u, 99u, 0xFFFFFFFFu}) {
+    set_tesla_221_manual_mode(stored <= 2 ? (uint8_t)stored : 0, false);
+    EXPECT_EQ(get_tesla_221_manual_mode(), 0);
+  }
+}
+
+class Tesla221ManualModeBootTest : public Tesla221AutoFullTest {
+ protected:
+  void TearDown() override {
+    set_tesla_221_manual_mode(0, false);
+    Tesla221AutoFullTest::TearDown();
+  }
+
+  // Simulated reboot: drop the pack and construct a new one, as setup_battery() does after the settings load.
+  void Reboot() {
+    delete pack_;
+    pack_ = new TeslaBattery();
+    pack_->setup();
+  }
+};
+
+TEST_F(Tesla221ManualModeBootTest, SavedManualSelectionSeedsModeOnReboot) {
+  for (uint8_t mode : {2, 1, 0}) {
+    // What the /tesla221Mode handler does for a manual click (the NVS write is skipped in host tests).
+    ASSERT_TRUE(pack_->set_221_test_mode(mode));
+    set_tesla_221_manual_mode(mode, true);
+    Reboot();
+    EXPECT_EQ(pack_->get_221_test_mode(), mode);
+    pack_->update_values();
+    EXPECT_EQ(pack_->get_221_commanded_mode(), mode);
+  }
+}
+
+TEST_F(Tesla221ManualModeBootTest, SecondPackIsSeededToo) {
+  set_tesla_221_manual_mode(1, false);
+  TeslaBattery second(&datalayer.battery2, &datalayer_extended.tesla_2, can_config.battery);
+  EXPECT_EQ(second.get_221_test_mode(), 1);
+}
+
+TEST_F(Tesla221ManualModeBootTest, ModelSXIsNotSeeded) {
+  set_tesla_221_manual_mode(2, false);
+  user_selected_battery_type = BatteryType::TeslaModelSX;
+  TeslaBattery sx;
+  EXPECT_EQ(sx.get_221_test_mode(), 0);
+}
+
+TEST_F(Tesla221ManualModeBootTest, AutoFullTransitionsDoNotChangeSavedManualMode) {
+  // Pack starts in Drive (saved manual Drive); no click, so no manual Drive hold-off.
+  set_tesla_221_manual_mode(0, true);  // user last picked Drive
+  EnterAuto(2);                        // automation switches to Conditioning
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+  EXPECT_EQ(get_tesla_221_manual_mode(), 0);
+  Run(10000, 50, 6);  // >= 3 A for 5 s: automation returns to Drive
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  EXPECT_EQ(get_tesla_221_manual_mode(), 0);
+
+  set_tesla_221_manual_mode(1, true);  // user last picked Accessory
+  EnterAuto(2);
+  set_tesla_221_auto_mode(0, false);  // automation turned off: returns to Drive
+  pack_->update_values();
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  EXPECT_EQ(get_tesla_221_manual_mode(), 1);
+}
+
+TEST_F(Tesla221ManualModeBootTest, BootConditioningWithAutoFullOffStaysConditioning) {
+  set_tesla_221_manual_mode(2, false);
+  set_tesla_221_auto_mode(0, false);
+  Reboot();
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+  Run(5000, 0, 30);
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+  Run(10000, 0, 30);  // full and idle, but automation is off
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+  EXPECT_EQ(pack_->get_221_commanded_mode(), 2);
+  EXPECT_TRUE(get_tesla_221_disable_charge_in_non_drive());
+  EXPECT_EQ(pack_->get_221_charge_block_mode(), 2);
+  EXPECT_EQ(datalayer.battery.status.max_charge_power_W, 0u);
+}
+
+TEST_F(Tesla221ManualModeBootTest, BootConditioningWithAutoFullConditioningStaysConditioning) {
+  set_tesla_221_manual_mode(2, false);
+  set_tesla_221_auto_mode(2, false);
+  Reboot();
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+  Run(5000, 0, 30);
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+  Run(10000, 0, 60);  // full and idle: stays Conditioning (manual, not auto-active)
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+  Run(10000, 50, 10);  // >= 3 A charge does not return a manual Conditioning to Drive
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+  EXPECT_EQ(pack_->get_221_commanded_mode(), 2);
+  EXPECT_EQ(get_tesla_221_manual_mode(), 2);
+}
+
+TEST_F(Tesla221ManualModeBootTest, BootDriveWithAutoFullStillAutoSwitchesWhenFull) {
+  set_tesla_221_manual_mode(0, false);
+  set_tesla_221_auto_mode(2, false);
+  Reboot();
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  Run(10000, 0, 11);
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+  EXPECT_EQ(get_tesla_221_manual_mode(), 0);
+}
+
 }  // namespace

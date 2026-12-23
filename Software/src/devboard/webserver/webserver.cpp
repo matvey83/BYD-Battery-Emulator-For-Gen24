@@ -1058,10 +1058,16 @@ void init_webserver() {
       "/tesla221Mode",
       [](String value) {
         Battery* const packs[] = {battery, battery2, battery3};
+        bool applied = false;
         for (Battery* b : packs) {
           if (b && b->supports_221_mode_test()) {
-            b->set_221_test_mode((uint8_t)value.toInt());
+            applied = b->set_221_test_mode((uint8_t)value.toInt()) || applied;
           }
+        }
+        // Remember the manual selection across reboots (NVS key T221MODE). Only manual clicks write it;
+        // the T221FULL automation changes test_221_mode without touching the saved value.
+        if (applied) {
+          set_tesla_221_manual_mode((uint8_t)value.toInt(), true);
         }
       },
       [](String value) { return tesla_221_test_pack() != nullptr && (value == "0" || value == "1" || value == "2"); });

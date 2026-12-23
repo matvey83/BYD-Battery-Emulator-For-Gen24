@@ -273,7 +273,8 @@ class TeslaBattery : public CanBattery {
   static const uint8_t GOING_DOWN = 3;
   static const uint8_t CONDITIONING = 4;
   // 0x221 mode test selection (Drive, Accessory or Conditioning). Written by the web task, read by update_values().
-  std::atomic<uint8_t> test_221_mode{CAR_DRIVE};
+  // Seeded at construction from the persisted manual selection (NVS key T221MODE), Drive by default.
+  std::atomic<uint8_t> test_221_mode{initial_221_test_mode()};
   // Auto full mode (persisted setting T221FULL). The web task only bumps the sequence counters; update_values()
   // (battery task) owns test_221_mode changes made by the automation and all the state below.
   std::atomic<uint32_t> manual_221_seq{0};  // incremented by every manual set_221_test_mode() call
@@ -287,6 +288,7 @@ class TeslaBattery : public CanBattery {
   bool auto_221_current_exit_timing = false;  // >= 3 A charge or discharge in progress while auto-active
   uint32_t auto_221_current_exit_since_ms = 0;
   void update_221_auto_mode();
+  static uint8_t initial_221_test_mode();
   uint8_t powerDownSeconds = 9;  // Car power down (i.e. contactor open) tracking timer, 3 seconds per sendingState
   //0x2E1 VCFRONT_status, 6 mux tracker
   uint8_t muxNumber_TESLA_2E1 = 0;
@@ -1073,6 +1075,12 @@ class TeslaBattery : public CanBattery {
 uint8_t get_tesla_221_auto_mode();
 // Stores the value in RAM and, with persist set, in NVS. Notifies every Tesla pack of the change.
 void set_tesla_221_auto_mode(uint8_t mode, bool persist);
+
+// Manually selected 0x221 mode test selection (persisted, key T221MODE): 0 Drive, 1 Accessory,
+// 2 Conditioning. Default 0. Seeds test_221_mode of every Tesla pack constructed afterwards.
+uint8_t get_tesla_221_manual_mode();
+// Stores the value in RAM and, with persist set, in NVS. Call only for manual web selections.
+void set_tesla_221_manual_mode(uint8_t mode, bool persist);
 
 // Session-only (not stored in NVS, so every boot starts disabled): while true (default), Accessory and
 // Conditioning on 0x221 force the charge limit to 0 W. Set false only for testing charging in those modes.
