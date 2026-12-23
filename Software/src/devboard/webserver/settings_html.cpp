@@ -18,6 +18,7 @@
 #include "hw_settings_filter.h"
 #include "index_html.h"
 #include "src/battery/BATTERIES.h"
+#include "src/battery/TESLA-BATTERY.h"
 #include "src/inverter/INVERTERS.h"
 #include "src/shunt/QNHCK2-16.h"
 #include "src/shunt/Shunt.h"
@@ -546,6 +547,13 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
   if (var == "BATT2COMM") {
     return options_for_enum((comm_interface)settings.getUInt("BATT2COMM", (int)comm_interface::CanNative),
                             name_for_comm_interface);
+  }
+
+  if (var == "T221FULL") {
+    // Same mapping as init_stored_settings(): only 2 shows Conditioning, anything else Off.
+    const bool conditioning = normalize_tesla_221_auto_mode(settings.getUInt("T221FULL", 0)) == 2;
+    return String("<option value='0'") + (conditioning ? "" : " selected") + ">Off</option><option value='2'" +
+           (conditioning ? " selected" : "") + ">Switch to CONDITIONING (keep contactors closed)</option>";
   }
 
   if (var == "BATT3COMM") {
@@ -1943,6 +1951,12 @@ static String oled_views_css() {
       display: contents;
     }
 
+    /* Tesla Model 3/Y (32) only */
+    form .if-tesla3y { display: none; }
+    form[data-battery="32"] .if-tesla3y {
+      display: contents;
+    }
+
     form .if-tesla { display: none; }
     form[data-battery="32"] .if-tesla, form[data-battery="33"] .if-tesla {
       display: contents;
@@ -2510,6 +2524,20 @@ static String oled_views_css() {
 
         </div>
 
+        </div>
+        </div>
+
+        <div class="if-tesla3y">
+        <div class="settings-card needs-hw">
+        <h3>Tesla balancing</h3>
+        <div style='display: grid; grid-template-columns: 1fr 1.5fr; gap: 10px; align-items: center;'>
+
+        <label for='T221FULL'>When the battery is full: </label>
+        <select name='T221FULL' id='T221FULL'>
+            %T221FULL%
+        </select>
+
+        </div>
         </div>
         </div>
 

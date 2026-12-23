@@ -139,15 +139,15 @@ class Battery {
   virtual bool supports_isolation_test() { return false; }
 
   // Tesla Model 3/Y 0x221 (VCFRONT_LVPowerState) mode test: live-switch the commanded mode between
-  // Drive, Accessory and Conditioning while the contactors are allowed to close. Unsupported elsewhere.
+  // Drive and Conditioning while the contactors are allowed to close. Unsupported elsewhere.
   virtual bool supports_221_mode_test() { return false; }
-  // mode: 0 Drive, 1 Accessory, 2 Conditioning. Returns false if unsupported or invalid.
+  // mode: 0 Drive, 2 Conditioning. Returns false if unsupported or invalid.
   virtual bool set_221_test_mode(uint8_t mode) { return false; }
   virtual uint8_t get_221_test_mode() { return 0; }
-  // Mode currently commanded on 0x221: 0 Drive, 1 Accessory, 2 Conditioning, 3 Going down, 4 Off.
+  // Mode currently commanded on 0x221: 0 Drive, 1 Accessory (shutdown sequence), 2 Conditioning, 3 Going down, 4 Off.
   virtual uint8_t get_221_commanded_mode() { return 0; }
-  // 0x221 mode forcing the charge limit to 0 W: 0 none (Drive), 1 Accessory, 2 Conditioning.
-  virtual uint8_t get_221_charge_block_mode() { return 0; }
+  // True while the 0x221 mode forces the charge limit to 0 W (Conditioning, or the shutdown Accessory step).
+  virtual bool get_221_charge_blocked() { return false; }
   virtual uint8_t get_tesla_bms_hv_state() { return 0; }
   virtual uint8_t get_tesla_bms_state() { return 0; }
   virtual uint8_t get_tesla_bms_contactor_state() { return 0; }

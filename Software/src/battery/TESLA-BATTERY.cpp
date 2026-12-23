@@ -1150,10 +1150,10 @@ void TeslaBattery::
   logging.printf("HV: %.2f V, 12V: %.2f V, 12V current: %.2f A.\n", (battery_dcdcHvBusVolt * 0.1),
                  (battery_dcdcLvBusVolt * 0.01), (battery_dcdcLvOutputCurrent * 0.1));
 
-  // 0x221 mode test safety guardrail: no charging (0 W) in Accessory or Conditioning, to avoid charging while the
-  // Tesla BMS is in SUPPORT. Applied last so the balancing float power cannot re-enable charging. Discharge unchanged.
-  // Skipped while the session-only testing toggle "Disable charging in ACCESSORY / CONDITIONING" is off.
-  if (get_221_charge_block_mode() != 0 && get_tesla_221_disable_charge_in_non_drive()) {
+  // 0x221 mode test safety guardrail: no charging (0 W) in Conditioning, to avoid charging while the Tesla BMS is
+  // in SUPPORT. Also covers the shutdown ACCESSORY step. Applied last so the balancing float power cannot re-enable
+  // charging. Discharge unchanged.
+  if (get_221_charge_blocked()) {
     datalayer_battery->status.max_charge_power_W = 0;
   }
 }
@@ -2340,9 +2340,6 @@ bool TeslaBattery::set_221_test_mode(uint8_t mode) {
     case 0:
       test_221_mode.store(CAR_DRIVE, std::memory_order_relaxed);
       break;
-    case 1:
-      test_221_mode.store(ACCESSORY, std::memory_order_relaxed);
-      break;
     case 2:
       test_221_mode.store(CONDITIONING, std::memory_order_relaxed);
       break;
@@ -2355,24 +2352,17 @@ bool TeslaBattery::set_221_test_mode(uint8_t mode) {
 }
 
 uint8_t TeslaBattery::get_221_test_mode() {
-  const uint8_t mode = test_221_mode.load(std::memory_order_relaxed);
-  return mode == ACCESSORY ? 1 : (mode == CONDITIONING ? 2 : 0);
+  return test_221_mode.load(std::memory_order_relaxed) == CONDITIONING ? 2 : 0;
 }
 
-uint8_t TeslaBattery::get_221_charge_block_mode() {
+bool TeslaBattery::get_221_charge_blocked() {
   if (!supports_221_mode_test()) {
-    return 0;
+    return false;
   }
-  // Charging is disabled while Accessory or Conditioning is selected (applied on the next update_values()) or
-  // currently commanded on 0x221, e.g. the shutdown ACCESSORY step. Normal charging needs Drive both selected and active.
+  // Charging is disabled while Conditioning is selected (applied on the next update_values()) or while Conditioning
+  // or the shutdown ACCESSORY step is commanded on 0x221. Normal charging needs Drive both selected and active.
   const uint8_t selected = test_221_mode.load(std::memory_order_relaxed);
-  if (selected == ACCESSORY || vehicleState == ACCESSORY) {
-    return 1;
-  }
-  if (selected == CONDITIONING || vehicleState == CONDITIONING) {
-    return 2;
-  }
-  return 0;
+  return selected == CONDITIONING || vehicleState == CONDITIONING || vehicleState == ACCESSORY;
 }
 
 uint8_t TeslaBattery::get_221_commanded_mode() {
@@ -2811,64 +2801,39 @@ void TeslaBattery::setup(void) {  // Performs one time setup at startup
 }
 
 namespace {
-// Auto full mode setting (NVS key T221FULL): 0 off, 1 Accessory, 2 Conditioning.
-std::atomic<uint8_t> tesla_221_auto_mode{0};
-// Manually selected 0x221 mode (NVS key T221MODE): 0 Drive, 1 Accessory, 2 Conditioning.
+// Manually selected 0x221 mode (NVS key T221MODE): 0 Drive, 2 Conditioning.
 std::atomic<uint8_t> tesla_221_manual_mode{0};
-// Incremented on every change of the setting, so each pack notices changes made from the web task.
-std::atomic<uint32_t> tesla_221_auto_mode_seq{0};
-constexpr uint32_t AUTO_221_FULL_DWELL_MS = 10000;  // 10 s pack full and < 1 A before switching
-constexpr uint32_t AUTO_221_CURRENT_EXIT_DWELL_MS =
-    5000;                                                // 5 s of >= 3 A charge or discharge before returning to Drive
-constexpr int16_t AUTO_221_ENTRY_CURRENT_LIMIT_DA = 10;  // 1.0 A: entry needs |current| < 1.0 A
-constexpr int16_t AUTO_221_EXIT_CURRENT_LIMIT_DA = 30;   // 3.0 A: exit on |current| >= 3.0 A (hysteresis vs entry)
-constexpr uint16_t AUTO_221_FULL_SOC = 10000;            // 100.00 % real SOC
-constexpr uint16_t AUTO_221_SOC_DROP_EXIT = 200;         // 2.00 % real SOC drop from entry returns to Drive
-// Top cell near full: 100 mV below the emergency stop limits (3650 mV LFP, 4250 mV NCA/NCM).
-constexpr uint16_t AUTO_221_TOP_CELL_LFP_MV = 3550;
-constexpr uint16_t AUTO_221_TOP_CELL_NMC_MV = 4150;
+constexpr uint32_t AUTO_221_FULL_DWELL_MS = 180000;         // 3 min topped out and < 1 A before switching
+constexpr uint32_t AUTO_221_IDLE_EXIT_DWELL_MS = 120000;    // 2 min continuous BMS_balanceState == IDLE to exit
+constexpr uint32_t AUTO_221_CHARGE_CLEAR_DWELL_MS = 30000;  // 30 s of >= 2 A charge clears done & topped_out
+constexpr int16_t AUTO_221_ENTRY_CURRENT_LIMIT_DA = 10;     // 1.0 A: entry needs |current| < 1.0 A
+constexpr int16_t AUTO_221_EXIT_CURRENT_LIMIT_DA = 20;      // 2.0 A: immediate exit on |current| >= 2.0 A
+constexpr int16_t AUTO_221_CHARGE_CLEAR_CURRENT_DA = 20;    // 2.0 A: sustained charge >= 2.0 A for 30 s
+constexpr uint16_t AUTO_221_FULL_SOC = 10000;               // 100.00 % SOC (scaled or real)
+constexpr uint16_t AUTO_221_SOC_DROP_EXIT = 200;            // 2.00 % real SOC drop from entry
+constexpr uint16_t AUTO_221_TOP_CELL_MARGIN_MV = 100;       // 100 mV below max_cell_voltage_mV (3550 LFP / 4150 NMC)
 constexpr uint16_t AUTO_221_TOP_CELL_RELEASE_HYST_MV = 50;  // manual Drive hold release hysteresis
 constexpr uint16_t AUTO_221_RELEASE_SOC = 9800;             // 98.00 % real SOC
+
+bool is_pack_event_active(EVENTS_ENUM_TYPE base_event, uint8_t battery_index) {
+  if (battery_index < 1 || battery_index > 3) {
+    return false;
+  }
+  const EVENTS_ENUM_TYPE resolved = static_cast<EVENTS_ENUM_TYPE>(base_event + (battery_index - 1));
+  const EVENTS_STRUCT_TYPE* ev = get_event_pointer(resolved);
+  return ev != nullptr && ev->state == EVENT_STATE_ACTIVE;
+}
 }  // namespace
 
-// Session-only testing toggle, default true. Deliberately not persisted.
-static std::atomic<bool> tesla_221_disable_charge_in_non_drive{true};
-
-bool get_tesla_221_disable_charge_in_non_drive() {
-  return tesla_221_disable_charge_in_non_drive.load(std::memory_order_relaxed);
-}
-
-void set_tesla_221_disable_charge_in_non_drive(bool disable) {
-  tesla_221_disable_charge_in_non_drive.store(disable, std::memory_order_relaxed);
-}
-
-uint8_t get_tesla_221_auto_mode() {
-  return tesla_221_auto_mode.load(std::memory_order_relaxed);
-}
-
-void set_tesla_221_auto_mode(uint8_t mode, bool persist) {
-  if (mode > 2) {
-    return;
-  }
-  if (tesla_221_auto_mode.exchange(mode, std::memory_order_relaxed) != mode) {
-    tesla_221_auto_mode_seq.fetch_add(1, std::memory_order_release);
-  }
-#ifndef UNIT_TEST
-  if (persist) {
-    BatteryEmulatorSettingsStore settings(false);
-    settings.saveUInt("T221FULL", mode);
-  }
-#else
-  (void)persist;
-#endif
-}
+// Auto full mode setting (NVS key T221FULL): 0 off, 2 Conditioning.
+uint8_t tesla_221_auto_mode = 0;
 
 uint8_t get_tesla_221_manual_mode() {
   return tesla_221_manual_mode.load(std::memory_order_relaxed);
 }
 
 void set_tesla_221_manual_mode(uint8_t mode, bool persist) {
-  if (mode > 2) {
+  if (mode != 0 && mode != 2) {
     return;
   }
   tesla_221_manual_mode.store(mode, std::memory_order_relaxed);
@@ -2887,8 +2852,6 @@ uint8_t TeslaBattery::initial_221_test_mode() {
     return CAR_DRIVE;
   }
   switch (tesla_221_manual_mode.load(std::memory_order_relaxed)) {
-    case 1:
-      return ACCESSORY;
     case 2:
       return CONDITIONING;
     default:
@@ -2900,41 +2863,49 @@ void TeslaBattery::update_221_auto_mode() {
   if (!supports_221_mode_test()) {
     return;
   }
+
+  auto set_status = [&](uint8_t status) {
+    datalayer_tesla->auto_221_status = status;
+  };
+
+  // CAN loss: clear stale cell/balance readings, topped_out, done and timers, and drop auto Conditioning.
+  if (datalayer_battery->status.CAN_battery_still_alive == 0) {
+    cellvoltagesRead = false;
+    datalayer_tesla->BMS_balanceState_seen = false;
+    if (auto_221_active) {
+      test_221_mode.store(CAR_DRIVE, std::memory_order_relaxed);
+      auto_221_active = false;
+    }
+    auto_221_topped_out = false;
+    auto_221_done = false;
+    auto_221_full_timing = false;
+    auto_221_idle_exit_timing = false;
+    auto_221_charge_clear_timing = false;
+    set_status(TESLA_221_AUTO_IDLE);
+    return;
+  }
+
   const uint32_t now = millis();
-  const uint16_t real_soc = datalayer_battery->status.real_soc;     // real (unscaled) SOC, 0.01 %
-  const int32_t current_dA = datalayer_battery->status.current_dA;  // negative = discharge
-  // Top cell voltage from the BMS min/max frame (0x332 mux 1). Until that frame arrived the driver holds 3300 mV,
-  // below both thresholds, so no top-cell trigger is possible before the first real reading. (The datalayer default
-  // of 3700 mV is overwritten earlier in update_values().)
-  const uint16_t cell_max_mV = cellvoltagesRead ? battery_cell_max_v : 0;
-  const uint16_t top_cell_threshold_mV = datalayer_battery->info.chemistry == battery_chemistry_enum::LFP
-                                             ? AUTO_221_TOP_CELL_LFP_MV
-                                             : AUTO_221_TOP_CELL_NMC_MV;
-  // Full: 100 % real SOC, or the top cell near full voltage, so imbalanced LFP packs that reach the top cell
-  // voltage below 100 % SOC still switch. The scaled SOC is not used.
-  const bool pack_full = real_soc >= AUTO_221_FULL_SOC || cell_max_mV >= top_cell_threshold_mV;
+  const uint16_t reported_soc = datalayer_battery->status.reported_soc;  // scaled SOC, 0.01 %
+  const uint16_t real_soc = datalayer_battery->status.real_soc;          // real (unscaled) SOC, 0.01 %
+  const int32_t current_dA = datalayer_battery->status.current_dA;       // positive = charge, negative = discharge
+  const uint16_t cell_max_mV = cellvoltagesRead ? datalayer_battery->status.cell_max_voltage_mV : 0;
+  const uint16_t max_cell_mV = datalayer_battery->info.max_cell_voltage_mV;
+  const uint16_t top_cell_threshold_mV =
+      max_cell_mV > AUTO_221_TOP_CELL_MARGIN_MV ? static_cast<uint16_t>(max_cell_mV - AUTO_221_TOP_CELL_MARGIN_MV) : 0;
+  const bool ov_event_active = is_pack_event_active(EVENT_CELL_OVER_VOLTAGE, battery_index) ||
+                               is_pack_event_active(EVENT_BATTERY_OVERVOLTAGE, battery_index);
+  const bool forced_balancing = datalayer.battery_settings.user_requests_balancing;
+  const bool top_cell_high =
+      !forced_balancing && cellvoltagesRead && top_cell_threshold_mV > 0 && cell_max_mV >= top_cell_threshold_mV;
+  const bool pack_full_now =
+      reported_soc >= AUTO_221_FULL_SOC || real_soc >= AUTO_221_FULL_SOC || top_cell_high || ov_event_active;
   // Same gate as the shutdown sequence below: while it is closed the pack is shutting down.
   const bool shutdown =
       !((datalayer.system.status.inverter_allows_contactor_closing == true) &&
         (datalayer.system.status.system_status != FAULT) && (!datalayer.system.info.equipment_stop_active));
-  // Setting changed (web task): acquire-load the sequence first, then read the value, pairing with the setter
-  // that stores the value before its release increment of the sequence.
-  const uint32_t setting_seq = tesla_221_auto_mode_seq.load(std::memory_order_acquire);
-  const uint8_t setting = tesla_221_auto_mode.load(std::memory_order_relaxed);
-  if (setting_seq != seen_auto_221_setting_seq) {
-    seen_auto_221_setting_seq = setting_seq;
-    manual_drive_override = false;
-    auto_221_full_timing = false;
-    if (setting == 0) {
-      if (auto_221_active) {
-        test_221_mode.store(CAR_DRIVE, std::memory_order_relaxed);
-        auto_221_active = false;
-      }
-    } else if (auto_221_active) {
-      // Switched between Accessory and Conditioning while auto-active: follow immediately.
-      test_221_mode.store(setting == 1 ? ACCESSORY : CONDITIONING, std::memory_order_relaxed);
-    }
-  }
+  // The setting is loaded once at boot, so it cannot change while the emulator runs.
+  const uint8_t setting = tesla_221_auto_mode;
 
   // Manual click (web task): the user takes over.
   const uint32_t manual_seq = manual_221_seq.load(std::memory_order_acquire);
@@ -2942,63 +2913,123 @@ void TeslaBattery::update_221_auto_mode() {
     seen_manual_221_seq = manual_seq;
     auto_221_active = false;
     auto_221_full_timing = false;
-    auto_221_current_exit_timing = false;
-    // Drive picked while the pack is full: hold off until it is clearly no longer full.
-    manual_drive_override = test_221_mode.load(std::memory_order_relaxed) == CAR_DRIVE && setting != 0 && pack_full;
+    auto_221_idle_exit_timing = false;
+    // Drive picked while the pack is full/topped out: hold off until it is clearly no longer full.
+    manual_drive_override = test_221_mode.load(std::memory_order_relaxed) == CAR_DRIVE && setting != 0 &&
+                            (auto_221_topped_out || pack_full_now);
+    if (manual_drive_override) {
+      auto_221_topped_out = false;
+    }
   }
 
-  if (real_soc < AUTO_221_RELEASE_SOC && cell_max_mV < top_cell_threshold_mV - AUTO_221_TOP_CELL_RELEASE_HYST_MV) {
-    manual_drive_override = false;
-  }
-
-  // Shutdown (equipment stop, FAULT or inverter blocking contactor closing): drop an automatic Accessory or
-  // Conditioning so the pack comes back in Drive and needs a fresh 10 s dwell before switching again.
-  if (shutdown) {
+  // Shutdown (equipment stop, FAULT or inverter blocking contactor closing) or forced balancing:
+  // drop an automatic Conditioning and reset timers, skipping entry until normal drive resumes.
+  if (shutdown || forced_balancing) {
     if (auto_221_active) {
       test_221_mode.store(CAR_DRIVE, std::memory_order_relaxed);
       auto_221_active = false;
     }
     auto_221_full_timing = false;
-    auto_221_current_exit_timing = false;
+    auto_221_idle_exit_timing = false;
+    auto_221_charge_clear_timing = false;
+    set_status(auto_221_done ? TESLA_221_AUTO_DONE : TESLA_221_AUTO_IDLE);
     return;
+  }
+
+  // Sustained >= 2.0 A charge for 30 s clears done & topped_out (even across an immediate Conditioning -> Drive exit).
+  bool sustained_charge_clear = false;
+  if ((auto_221_done || auto_221_topped_out) && current_dA >= AUTO_221_CHARGE_CLEAR_CURRENT_DA) {
+    if (!auto_221_charge_clear_timing) {
+      auto_221_charge_clear_timing = true;
+      auto_221_charge_clear_since_ms = now;
+    } else if (now - auto_221_charge_clear_since_ms >= AUTO_221_CHARGE_CLEAR_DWELL_MS) {
+      sustained_charge_clear = true;
+      auto_221_charge_clear_timing = false;
+    }
+  } else {
+    auto_221_charge_clear_timing = false;
+  }
+
+  // Compare in 32 bits so the subtraction cannot wrap.
+  const bool soc_dropped = (auto_221_done || auto_221_topped_out) &&
+                           (uint32_t)real_soc + AUTO_221_SOC_DROP_EXIT <= (uint32_t)auto_221_entry_real_soc;
+
+  if (soc_dropped || sustained_charge_clear) {
+    auto_221_done = false;
+    auto_221_topped_out = false;
+    auto_221_full_timing = false;
+    if (auto_221_active) {
+      test_221_mode.store(CAR_DRIVE, std::memory_order_relaxed);
+      auto_221_active = false;
+      auto_221_idle_exit_timing = false;
+    }
+  } else if (pack_full_now && !manual_drive_override) {
+    // Latch topped_out: stays true even if cell voltage relaxes downward while waiting at rest.
+    if (!auto_221_topped_out) {
+      auto_221_topped_out = true;
+      auto_221_entry_real_soc = real_soc;
+    }
+  }
+
+  if (!ov_event_active && real_soc < AUTO_221_RELEASE_SOC && reported_soc < AUTO_221_RELEASE_SOC &&
+      (top_cell_threshold_mV <= AUTO_221_TOP_CELL_RELEASE_HYST_MV ||
+       cell_max_mV < top_cell_threshold_mV - AUTO_221_TOP_CELL_RELEASE_HYST_MV)) {
+    manual_drive_override = false;
   }
 
   if (auto_221_active) {
     auto_221_full_timing = false;
-    // Compare in 32 bits so the subtraction cannot wrap.
-    const bool soc_dropped = (uint32_t)real_soc + AUTO_221_SOC_DROP_EXIT <= (uint32_t)auto_221_entry_real_soc;
-    if (soc_dropped) {
+    if (std::abs(current_dA) >= AUTO_221_EXIT_CURRENT_LIMIT_DA) {
+      // Immediate exit (0 s) on >= 2.0 A charge or discharge; does not set done.
       test_221_mode.store(CAR_DRIVE, std::memory_order_relaxed);
       auto_221_active = false;
-      auto_221_current_exit_timing = false;
-    } else if (std::abs(current_dA) >= AUTO_221_EXIT_CURRENT_LIMIT_DA) {  // charge or discharge >= 3 A
-      if (!auto_221_current_exit_timing) {
-        auto_221_current_exit_timing = true;
-        auto_221_current_exit_since_ms = now;
-      } else if (now - auto_221_current_exit_since_ms >= AUTO_221_CURRENT_EXIT_DWELL_MS) {
+      auto_221_idle_exit_timing = false;
+      set_status(auto_221_topped_out && setting != 0 && !manual_drive_override ? TESLA_221_AUTO_WAITING_FOR_REST
+                                                                               : TESLA_221_AUTO_IDLE);
+      return;
+    }
+    if (datalayer_tesla->BMS_balanceState_seen && datalayer_tesla->BMS_balanceState == BALANCE_STATE_IDLE) {
+      if (!auto_221_idle_exit_timing) {
+        auto_221_idle_exit_timing = true;
+        auto_221_idle_exit_since_ms = now;
+      } else if (now - auto_221_idle_exit_since_ms >= AUTO_221_IDLE_EXIT_DWELL_MS) {
         test_221_mode.store(CAR_DRIVE, std::memory_order_relaxed);
         auto_221_active = false;
-        auto_221_current_exit_timing = false;
+        auto_221_idle_exit_timing = false;
+        auto_221_done = true;
+        set_status(TESLA_221_AUTO_DONE);
+        return;
       }
     } else {
-      auto_221_current_exit_timing = false;
+      auto_221_idle_exit_timing = false;
     }
+    set_status(TESLA_221_AUTO_CONDITIONING);
     return;
   }
 
-  auto_221_current_exit_timing = false;
-  const bool full_and_idle = pack_full && std::abs(current_dA) < AUTO_221_ENTRY_CURRENT_LIMIT_DA;
-  const bool can_enter = setting != 0 && !shutdown && !manual_drive_override &&
-                         test_221_mode.load(std::memory_order_relaxed) == CAR_DRIVE && full_and_idle;
+  auto_221_idle_exit_timing = false;
+  const bool eligible = setting != 0 && !auto_221_done && auto_221_topped_out && !manual_drive_override &&
+                        test_221_mode.load(std::memory_order_relaxed) == CAR_DRIVE;
+  const bool can_enter = eligible && std::abs(current_dA) < AUTO_221_ENTRY_CURRENT_LIMIT_DA;
   if (!can_enter) {
     auto_221_full_timing = false;
   } else if (!auto_221_full_timing) {
     auto_221_full_timing = true;
     auto_221_full_since_ms = now;
   } else if (now - auto_221_full_since_ms >= AUTO_221_FULL_DWELL_MS) {
-    test_221_mode.store(setting == 1 ? ACCESSORY : CONDITIONING, std::memory_order_relaxed);
+    test_221_mode.store(CONDITIONING, std::memory_order_relaxed);
     auto_221_active = true;
     auto_221_entry_real_soc = real_soc;
     auto_221_full_timing = false;
+    set_status(TESLA_221_AUTO_CONDITIONING);
+    return;
+  }
+
+  if (auto_221_done) {
+    set_status(TESLA_221_AUTO_DONE);
+  } else if (eligible) {
+    set_status(TESLA_221_AUTO_WAITING_FOR_REST);
+  } else {
+    set_status(TESLA_221_AUTO_IDLE);
   }
 }

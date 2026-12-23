@@ -29,6 +29,15 @@ class TeslaLegacyHtmlRenderer : public TeslaHtmlRenderer {
   String get_status_html();
 };
 
+enum Tesla221AutoStatus : uint8_t {
+  TESLA_221_AUTO_IDLE = 0,
+  TESLA_221_AUTO_WAITING_FOR_REST = 1,
+  TESLA_221_AUTO_CONDITIONING = 2,
+  TESLA_221_AUTO_DONE = 3,
+};
+
+const char* getTesla221AutoStatusText(uint8_t status);
+
 // HVP contactor labels, shared with the serial log. Past the table the text is "UNKNOWN".
 const char* getContactorText(int index);
 const char* getContactorState(int index);

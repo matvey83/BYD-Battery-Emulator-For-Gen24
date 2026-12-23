@@ -107,7 +107,8 @@ class TeslaBattery : public UdsCanBattery {
   bool set_221_test_mode(uint8_t mode) override;
   uint8_t get_221_test_mode() override;
   uint8_t get_221_commanded_mode() override;
-  uint8_t get_221_charge_block_mode() override;
+  bool get_221_charge_blocked() override;
+  const char* get_221_auto_status_text() const { return getTesla221AutoStatusText(datalayer_tesla->auto_221_status); }
   uint8_t get_tesla_bms_hv_state() override { return BMS_hvState; }
   uint8_t get_tesla_bms_state() override { return BMS_state; }
   uint8_t get_tesla_bms_contactor_state() override { return BMS_contactorState; }
@@ -339,21 +340,24 @@ class TeslaBattery : public UdsCanBattery {
   static const uint8_t ACCESSORY = 2;
   static const uint8_t GOING_DOWN = 3;
   static const uint8_t CONDITIONING = 4;
-  // 0x221 mode test selection (Drive, Accessory or Conditioning). Written by the web task, read by update_values().
+  // 0x221 mode test selection (Drive or Conditioning). Written by the web task, read by update_values().
   // Seeded at construction from the persisted manual selection (NVS key T221MODE), Drive by default.
   std::atomic<uint8_t> test_221_mode{initial_221_test_mode()};
-  // Auto full mode (persisted setting T221FULL). The web task only bumps the sequence counters; update_values()
-  // (battery task) owns test_221_mode changes made by the automation and all the state below.
+  // Auto full mode (persisted setting T221FULL, read at boot). The web task only bumps the manual click counter;
+  // update_values() (battery task) owns test_221_mode changes made by the automation and all the state below.
   std::atomic<uint32_t> manual_221_seq{0};  // incremented by every manual set_221_test_mode() call
   uint32_t seen_manual_221_seq = 0;
-  uint32_t seen_auto_221_setting_seq = 0;
-  bool auto_221_active = false;        // Accessory/Conditioning was entered by the automation
+  bool auto_221_active = false;        // Conditioning was entered by the automation
+  bool auto_221_topped_out = false;    // latched true when pack hits any full / top-out trigger
+  bool auto_221_done = false;          // set on 2 min continuous BMS_balanceState == IDLE exit
   bool manual_drive_override = false;  // user picked Drive while full: hold off until real SOC < 98 % and top cell low
-  uint16_t auto_221_entry_real_soc = 0;  // real SOC (0.01 %) when the automation entered; a 2 % drop exits
-  bool auto_221_full_timing = false;     // dwell while full and < 1 A in progress
+  uint16_t auto_221_entry_real_soc = 0;  // real SOC (0.01 %) at latch/entry; a 2 % drop exits/clears
+  bool auto_221_full_timing = false;     // 3 min rest dwell while topped out and |current| < 1 A
   uint32_t auto_221_full_since_ms = 0;
-  bool auto_221_current_exit_timing = false;  // >= 3 A charge or discharge in progress while auto-active
-  uint32_t auto_221_current_exit_since_ms = 0;
+  bool auto_221_idle_exit_timing = false;  // 2 min continuous BMS_balanceState == IDLE while auto-active
+  uint32_t auto_221_idle_exit_since_ms = 0;
+  bool auto_221_charge_clear_timing = false;  // 30 s continuous >= 2 A charge to clear done & topped_out
+  uint32_t auto_221_charge_clear_since_ms = 0;
   void update_221_auto_mode();
   static uint8_t initial_221_test_mode();
   uint8_t powerDownSeconds = 9;  // Car power down (i.e. contactor open) tracking timer, 3 seconds per sendingState
@@ -1122,20 +1126,18 @@ class TeslaBattery : public UdsCanBattery {
   }
 };
 
-// Auto full mode setting (persisted, key T221FULL): 0 off, 1 Accessory, 2 Conditioning. Default 0.
-uint8_t get_tesla_221_auto_mode();
-// Stores the value in RAM and, with persist set, in NVS. Notifies every Tesla pack of the change.
-void set_tesla_221_auto_mode(uint8_t mode, bool persist);
+// Auto full mode setting (persisted, key T221FULL): 0 off, 2 switch to Conditioning. Default 0.
+// Loaded from NVS at boot, so a change on the Settings page takes effect after a reboot.
+extern uint8_t tesla_221_auto_mode;
+// Stored T221FULL -> setting: only 2 enables Conditioning, anything else (including a legacy 1) is off.
+inline uint8_t normalize_tesla_221_auto_mode(uint32_t stored) {
+  return stored == 2 ? 2 : 0;
+}
 
-// Manually selected 0x221 mode test selection (persisted, key T221MODE): 0 Drive, 1 Accessory,
-// 2 Conditioning. Default 0. Seeds test_221_mode of every Tesla pack constructed afterwards.
+// Manually selected 0x221 mode test selection (persisted, key T221MODE): 0 Drive, 2 Conditioning (legacy
+// 1 = Accessory boots as Drive). Default 0. Seeds test_221_mode of every Tesla pack constructed afterwards.
 uint8_t get_tesla_221_manual_mode();
 // Stores the value in RAM and, with persist set, in NVS. Call only for manual web selections.
 void set_tesla_221_manual_mode(uint8_t mode, bool persist);
-
-// Session-only (not stored in NVS, so every boot starts disabled): while true (default), Accessory and
-// Conditioning on 0x221 force the charge limit to 0 W. Set false only for testing charging in those modes.
-bool get_tesla_221_disable_charge_in_non_drive();
-void set_tesla_221_disable_charge_in_non_drive(bool disable);
 
 #endif
