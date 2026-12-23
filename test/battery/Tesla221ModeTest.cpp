@@ -376,7 +376,7 @@ class Tesla221AutoFullTest : public ::testing::Test {
     datalayer.system.status.system_status = ACTIVE;
     datalayer.system.info.equipment_stop_active = false;
     datalayer.battery.status.override_charge_power_W = kChargeW;
-    set_tesla_221_auto_mode(0, false);
+    tesla_221_auto_mode = 0;
     saved_chemistry_ = datalayer.battery.info.chemistry;
     datalayer.battery.info.chemistry = battery_chemistry_enum::NCA;
     time_ms_ = 1000000;
@@ -386,7 +386,7 @@ class Tesla221AutoFullTest : public ::testing::Test {
   }
 
   void TearDown() override {
-    set_tesla_221_auto_mode(0, false);
+    tesla_221_auto_mode = 0;
     delete pack_;
     user_selected_battery_type = saved_type_;
     datalayer.battery.status.reported_soc = 0;
@@ -419,7 +419,7 @@ class Tesla221AutoFullTest : public ::testing::Test {
 
   // Brings the pack to auto-active Conditioning (setting 2).
   void EnterAuto() {
-    set_tesla_221_auto_mode(2, false);
+    tesla_221_auto_mode = 2;
     Run(10000, 0, 11);
     ASSERT_EQ(pack_->get_221_test_mode(), 2);
   }
@@ -433,14 +433,14 @@ class Tesla221AutoFullTest : public ::testing::Test {
 };
 
 TEST_F(Tesla221AutoFullTest, DefaultOffNeverAutoSwitches) {
-  EXPECT_EQ(get_tesla_221_auto_mode(), 0);
+  EXPECT_EQ(tesla_221_auto_mode, 0);
   Run(10000, 0, 180);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   EXPECT_EQ(pack_->get_221_commanded_mode(), 0);
 }
 
 TEST_F(Tesla221AutoFullTest, SwitchesToConditioningAfter10sAndBlocksCharging) {
-  set_tesla_221_auto_mode(2, false);
+  tesla_221_auto_mode = 2;
   Run(10000, 0, 10);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   Step(10000, 0);
@@ -450,7 +450,7 @@ TEST_F(Tesla221AutoFullTest, SwitchesToConditioningAfter10sAndBlocksCharging) {
 }
 
 TEST_F(Tesla221AutoFullTest, DwellResetsWhenCurrentReaches1A) {
-  set_tesla_221_auto_mode(2, false);
+  tesla_221_auto_mode = 2;
   Run(10000, 0, 6);
   Step(10000, 9);   // 0.9 A charge: below 1 A, dwell continues
   Step(10000, 10);  // 1.0 A charge: resets the dwell
@@ -461,7 +461,7 @@ TEST_F(Tesla221AutoFullTest, DwellResetsWhenCurrentReaches1A) {
 }
 
 TEST_F(Tesla221AutoFullTest, DwellResetsWhenSocDropsBelow100) {
-  set_tesla_221_auto_mode(2, false);
+  tesla_221_auto_mode = 2;
   Run(10000, 0, 6);
   Step(9999, 0);
   Run(10000, 0, 10);
@@ -514,30 +514,6 @@ TEST_F(Tesla221AutoFullTest, ManualDriveAtFullIsHeldUntilBelow98Percent) {
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
 }
 
-TEST_F(Tesla221AutoFullTest, TogglingSettingReleasesManualDriveHold) {
-  EnterAuto();
-  ASSERT_TRUE(pack_->set_221_test_mode(0));
-  Run(10000, 0, 90);
-  ASSERT_EQ(pack_->get_221_test_mode(), 0);
-  set_tesla_221_auto_mode(0, false);
-  Step(10000, 0);
-  set_tesla_221_auto_mode(2, false);
-  Run(10000, 0, 10);
-  EXPECT_EQ(pack_->get_221_test_mode(), 0);
-  Step(10000, 0);
-  EXPECT_EQ(pack_->get_221_test_mode(), 2);
-}
-
-TEST_F(Tesla221AutoFullTest, DisablingSettingWhileAutoActiveReturnsToDrive) {
-  EnterAuto();
-  set_tesla_221_auto_mode(0, false);
-  Step(10000, 0);
-  EXPECT_EQ(pack_->get_221_test_mode(), 0);
-  EXPECT_EQ(pack_->get_221_commanded_mode(), 0);
-  Run(10000, 0, 120);
-  EXPECT_EQ(pack_->get_221_test_mode(), 0);
-}
-
 TEST_F(Tesla221AutoFullTest, ManualConditioningClickEndsAutoControl) {
   EnterAuto();
   ASSERT_TRUE(pack_->set_221_test_mode(2));  // user picks Conditioning
@@ -547,7 +523,7 @@ TEST_F(Tesla221AutoFullTest, ManualConditioningClickEndsAutoControl) {
 }
 
 TEST_F(Tesla221AutoFullTest, ShutdownSuppressesAutoSwitch) {
-  set_tesla_221_auto_mode(2, false);
+  tesla_221_auto_mode = 2;
   datalayer.system.info.equipment_stop_active = true;
   Run(10000, 0, 120);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
@@ -586,7 +562,7 @@ TEST_F(Tesla221AutoFullTest, ShutdownWhileAutoActiveReturnsToDriveAndNeedsFreshD
 TEST_F(Tesla221AutoFullTest, ShutdownKeepsManuallySelectedConditioning) {
   ASSERT_TRUE(pack_->set_221_test_mode(2));  // manual, not automatic
   pack_->update_values();
-  set_tesla_221_auto_mode(2, false);
+  tesla_221_auto_mode = 2;
   datalayer.system.info.equipment_stop_active = true;
   Step(9900, 0);
   EXPECT_EQ(pack_->get_221_test_mode(), 2);  // manual selection kept through shutdown
@@ -597,7 +573,7 @@ TEST_F(Tesla221AutoFullTest, ModelSXIsNotAffected) {
   user_selected_battery_type = BatteryType::TeslaModelSX;
   TeslaBattery sx;
   sx.setup();
-  set_tesla_221_auto_mode(2, false);
+  tesla_221_auto_mode = 2;
   for (int i = 0; i < 120; i++) {
     datalayer.battery.status.reported_soc = 10000;
     sx.update_values();
@@ -610,7 +586,7 @@ TEST_F(Tesla221AutoFullTest, ModelSXIsNotAffected) {
 TEST_F(Tesla221AutoFullTest, DwellSurvivesMillisWraparound) {
   time_ms_ = 0xFFFFFFFFull - 5000;  // the 10 s dwell crosses the millis wraparound
   set_millis64(time_ms_);
-  set_tesla_221_auto_mode(2, false);
+  tesla_221_auto_mode = 2;
   Run(10000, 0, 10);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   Step(10000, 0);
@@ -619,7 +595,7 @@ TEST_F(Tesla221AutoFullTest, DwellSurvivesMillisWraparound) {
 
 // Scaled SOC at 100 % while the real SOC is below 100 % (SOC scaling upper bound below 100 %): no auto full mode.
 TEST_F(Tesla221AutoFullTest, ScaledFullWithRealSocBelow100DoesNotSwitch) {
-  set_tesla_221_auto_mode(2, false);
+  tesla_221_auto_mode = 2;
   Run(10000, 0, 120, 9890);  // 100.00 % scaled, 98.90 % real
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   EXPECT_EQ(pack_->get_221_commanded_mode(), 0);
@@ -634,7 +610,7 @@ TEST_F(Tesla221AutoFullTest, ScaledFullWithRealSocBelow100DoesNotSwitch) {
 
 // The real SOC dropping below 100 % during the dwell restarts it, even while the scaled SOC stays at 100 %.
 TEST_F(Tesla221AutoFullTest, DwellResetsWhenRealSocDropsBelow100) {
-  set_tesla_221_auto_mode(2, false);
+  tesla_221_auto_mode = 2;
   Run(10000, 0, 6);
   Step(10000, 0, 9990);
   Run(10000, 0, 10);
@@ -645,7 +621,7 @@ TEST_F(Tesla221AutoFullTest, DwellResetsWhenRealSocDropsBelow100) {
 
 // Entry needs |current| < 1.0 A for the whole 10 s dwell.
 TEST_F(Tesla221AutoFullTest, EntryNeedsCurrentBelow1A) {
-  set_tesla_221_auto_mode(2, false);
+  tesla_221_auto_mode = 2;
   Run(10000, 10, 120);  // 1.0 A charge
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   Run(10000, 15, 120);  // 1.5 A charge
@@ -661,7 +637,7 @@ TEST_F(Tesla221AutoFullTest, EntryNeedsCurrentBelow1A) {
 // LFP: top cell >= 3550 mV counts as full even below 100 % real SOC.
 TEST_F(Tesla221AutoFullTest, LfpTopCell3550mVEntersBelowFullRealSoc) {
   datalayer.battery.info.chemistry = battery_chemistry_enum::LFP;
-  set_tesla_221_auto_mode(2, false);
+  tesla_221_auto_mode = 2;
   cell_max_mV_ = 3548;
   Run(9500, 0, 120, 9500);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
@@ -675,7 +651,7 @@ TEST_F(Tesla221AutoFullTest, LfpTopCell3550mVEntersBelowFullRealSoc) {
 // NMC/NCA: top cell threshold is 4150 mV; 3550 mV is not full for NMC.
 TEST_F(Tesla221AutoFullTest, NmcTopCell4150mVEntersBelowFullRealSoc) {
   datalayer.battery.info.chemistry = battery_chemistry_enum::NCA;
-  set_tesla_221_auto_mode(2, false);
+  tesla_221_auto_mode = 2;
   cell_max_mV_ = 3560;
   Run(9500, 0, 120, 9500);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
@@ -692,7 +668,7 @@ TEST_F(Tesla221AutoFullTest, NmcTopCell4150mVEntersBelowFullRealSoc) {
 // 100 % real SOC still counts as full when the top cell is below the threshold. Scaled SOC is not required.
 TEST_F(Tesla221AutoFullTest, RealSoc100EntersWithTopCellBelowThreshold) {
   datalayer.battery.info.chemistry = battery_chemistry_enum::LFP;
-  set_tesla_221_auto_mode(2, false);
+  tesla_221_auto_mode = 2;
   cell_max_mV_ = 3500;
   Run(9000, 0, 10, 10000);  // 90 % scaled, 100 % real
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
@@ -703,7 +679,7 @@ TEST_F(Tesla221AutoFullTest, RealSoc100EntersWithTopCellBelowThreshold) {
 // Imbalanced LFP pack: enters at 95 % real SOC with the top cell at 3560 mV and does not exit right away.
 TEST_F(Tesla221AutoFullTest, ImbalancedLfpEntersAndStaysActive) {
   datalayer.battery.info.chemistry = battery_chemistry_enum::LFP;
-  set_tesla_221_auto_mode(2, false);
+  tesla_221_auto_mode = 2;
   cell_max_mV_ = 3560;
   Run(9500, 0, 10, 9500);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
@@ -721,7 +697,7 @@ TEST_F(Tesla221AutoFullTest, ImbalancedLfpEntersAndStaysActive) {
 // Without any 0x332 cell voltage frame the top cell is unknown: no top-cell trigger, even for LFP.
 TEST_F(Tesla221AutoFullTest, NoTopCellTriggerBeforeFirstCellVoltageFrame) {
   datalayer.battery.info.chemistry = battery_chemistry_enum::LFP;
-  set_tesla_221_auto_mode(2, false);
+  tesla_221_auto_mode = 2;
   datalayer.battery.status.cell_max_voltage_mV = 3700;  // datalayer default before any frame
   Run(9500, 0, 120, 9500);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
@@ -731,7 +707,7 @@ TEST_F(Tesla221AutoFullTest, NoTopCellTriggerBeforeFirstCellVoltageFrame) {
 // is below threshold - 50 mV.
 TEST_F(Tesla221AutoFullTest, ManualDriveHoldReleasesOnlyWhenSocAndTopCellBothLow) {
   datalayer.battery.info.chemistry = battery_chemistry_enum::LFP;
-  set_tesla_221_auto_mode(2, false);
+  tesla_221_auto_mode = 2;
   cell_max_mV_ = 3560;
   Run(9500, 0, 11, 9500);
   ASSERT_EQ(pack_->get_221_test_mode(), 2);
@@ -788,7 +764,7 @@ TEST_F(Tesla221AutoFullTest, CurrentExitDwellRestartsWhenCurrentDropsBelow3A) {
 }
 
 TEST_F(Tesla221AutoFullTest, ManualConditioningDoesNotReturnOnCurrent) {
-  set_tesla_221_auto_mode(2, false);
+  tesla_221_auto_mode = 2;
   ASSERT_TRUE(pack_->set_221_test_mode(2));  // manual Conditioning
   Run(10000, 60, 20);
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
@@ -819,21 +795,15 @@ TEST(Tesla221ManualModePersist, DefaultIsDriveAndInvalidValuesAreIgnored) {
   }
 }
 
-TEST(Tesla221ManualModePersist, AutoFullSettingAcceptsOnlyOffAndConditioning) {
-  set_tesla_221_auto_mode(0, false);
-  set_tesla_221_auto_mode(2, false);
-  EXPECT_EQ(get_tesla_221_auto_mode(), 2);
-  set_tesla_221_auto_mode(1, false);  // Accessory is no longer offered
-  EXPECT_EQ(get_tesla_221_auto_mode(), 2);
-  set_tesla_221_auto_mode(0, false);
-  set_tesla_221_auto_mode(1, false);
-  EXPECT_EQ(get_tesla_221_auto_mode(), 0);
-  // comm_nvm.cpp loads: value == 1 || value == 2 ? 2 : 0, so a legacy stored 1 boots as Conditioning (checkbox on).
-  for (uint32_t stored : {0u, 1u, 2u, 3u}) {
-    set_tesla_221_auto_mode(stored == 1 || stored == 2 ? 2 : 0, false);
-    EXPECT_EQ(get_tesla_221_auto_mode(), stored == 0 || stored == 3 ? 0 : 2);
-  }
-  set_tesla_221_auto_mode(0, false);
+TEST(Tesla221ManualModePersist, AutoFullSettingClampsStoredValues) {
+  // comm_nvm.cpp and settings_html.cpp use normalize_tesla_221_auto_mode(): only a stored 2 is Conditioning,
+  // anything else (including a legacy 1) is off.
+  EXPECT_EQ(normalize_tesla_221_auto_mode(0), 0);
+  EXPECT_EQ(normalize_tesla_221_auto_mode(1), 0);
+  EXPECT_EQ(normalize_tesla_221_auto_mode(2), 2);
+  EXPECT_EQ(normalize_tesla_221_auto_mode(3), 0);
+  EXPECT_EQ(normalize_tesla_221_auto_mode(UINT32_MAX), 0);
+  tesla_221_auto_mode = 0;
 }
 
 class Tesla221ManualModeBootTest : public Tesla221AutoFullTest {
@@ -897,9 +867,6 @@ TEST_F(Tesla221ManualModeBootTest, AutoFullTransitionsDoNotChangeSavedManualMode
 
   ASSERT_TRUE(pack_->set_221_test_mode(2));
   set_tesla_221_manual_mode(2, true);  // user last picked Conditioning
-  set_tesla_221_auto_mode(2, false);
-  pack_->update_values();
-  set_tesla_221_auto_mode(0, false);  // automation turned off: manual Conditioning stays
   pack_->update_values();
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
   EXPECT_EQ(get_tesla_221_manual_mode(), 2);
@@ -907,7 +874,7 @@ TEST_F(Tesla221ManualModeBootTest, AutoFullTransitionsDoNotChangeSavedManualMode
 
 TEST_F(Tesla221ManualModeBootTest, BootConditioningWithAutoFullOffStaysConditioning) {
   set_tesla_221_manual_mode(2, false);
-  set_tesla_221_auto_mode(0, false);
+  tesla_221_auto_mode = 0;
   Reboot();
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
   Run(5000, 0, 30);
@@ -921,7 +888,7 @@ TEST_F(Tesla221ManualModeBootTest, BootConditioningWithAutoFullOffStaysCondition
 
 TEST_F(Tesla221ManualModeBootTest, BootConditioningWithAutoFullConditioningStaysConditioning) {
   set_tesla_221_manual_mode(2, false);
-  set_tesla_221_auto_mode(2, false);
+  tesla_221_auto_mode = 2;
   Reboot();
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
   Run(5000, 0, 30);
@@ -936,7 +903,7 @@ TEST_F(Tesla221ManualModeBootTest, BootConditioningWithAutoFullConditioningStays
 
 TEST_F(Tesla221ManualModeBootTest, BootDriveWithAutoFullStillAutoSwitchesWhenFull) {
   set_tesla_221_manual_mode(0, false);
-  set_tesla_221_auto_mode(2, false);
+  tesla_221_auto_mode = 2;
   Reboot();
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   Run(10000, 0, 11);

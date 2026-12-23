@@ -3269,12 +3269,8 @@ void TeslaBattery::setup(void) {  // Performs one time setup at startup
 }
 
 namespace {
-// Auto full mode setting (NVS key T221FULL): 0 off, 2 Conditioning.
-std::atomic<uint8_t> tesla_221_auto_mode{0};
 // Manually selected 0x221 mode (NVS key T221MODE): 0 Drive, 2 Conditioning.
 std::atomic<uint8_t> tesla_221_manual_mode{0};
-// Incremented on every change of the setting, so each pack notices changes made from the web task.
-std::atomic<uint32_t> tesla_221_auto_mode_seq{0};
 constexpr uint32_t AUTO_221_FULL_DWELL_MS = 10000;  // 10 s pack full and < 1 A before switching
 constexpr uint32_t AUTO_221_CURRENT_EXIT_DWELL_MS =
     5000;                                                // 5 s of >= 3 A charge or discharge before returning to Drive
@@ -3289,26 +3285,8 @@ constexpr uint16_t AUTO_221_TOP_CELL_RELEASE_HYST_MV = 50;  // manual Drive hold
 constexpr uint16_t AUTO_221_RELEASE_SOC = 9800;             // 98.00 % real SOC
 }  // namespace
 
-uint8_t get_tesla_221_auto_mode() {
-  return tesla_221_auto_mode.load(std::memory_order_relaxed);
-}
-
-void set_tesla_221_auto_mode(uint8_t mode, bool persist) {
-  if (mode != 0 && mode != 2) {
-    return;
-  }
-  if (tesla_221_auto_mode.exchange(mode, std::memory_order_relaxed) != mode) {
-    tesla_221_auto_mode_seq.fetch_add(1, std::memory_order_release);
-  }
-#ifndef UNIT_TEST
-  if (persist) {
-    BatteryEmulatorSettingsStore settings(false);
-    settings.saveUInt("T221FULL", mode);
-  }
-#else
-  (void)persist;
-#endif
-}
+// Auto full mode setting (NVS key T221FULL): 0 off, 2 Conditioning.
+uint8_t tesla_221_auto_mode = 0;
 
 uint8_t get_tesla_221_manual_mode() {
   return tesla_221_manual_mode.load(std::memory_order_relaxed);
@@ -3362,21 +3340,8 @@ void TeslaBattery::update_221_auto_mode() {
   const bool shutdown =
       !((datalayer.system.status.inverter_allows_contactor_closing == true) &&
         (datalayer.system.status.system_status != FAULT) && (!datalayer.system.info.equipment_stop_active));
-  // Setting changed (web task): acquire-load the sequence first, then read the value, pairing with the setter
-  // that stores the value before its release increment of the sequence.
-  const uint32_t setting_seq = tesla_221_auto_mode_seq.load(std::memory_order_acquire);
-  const uint8_t setting = tesla_221_auto_mode.load(std::memory_order_relaxed);
-  if (setting_seq != seen_auto_221_setting_seq) {
-    seen_auto_221_setting_seq = setting_seq;
-    manual_drive_override = false;
-    auto_221_full_timing = false;
-    if (setting == 0) {
-      if (auto_221_active) {
-        test_221_mode.store(CAR_DRIVE, std::memory_order_relaxed);
-        auto_221_active = false;
-      }
-    }
-  }
+  // The setting is loaded once at boot, so it cannot change while the emulator runs.
+  const uint8_t setting = tesla_221_auto_mode;
 
   // Manual click (web task): the user takes over.
   const uint32_t manual_seq = manual_221_seq.load(std::memory_order_acquire);

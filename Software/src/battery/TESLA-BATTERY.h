@@ -287,11 +287,10 @@ class TeslaBattery : public UdsCanBattery {
   // 0x221 mode test selection (Drive or Conditioning). Written by the web task, read by update_values().
   // Seeded at construction from the persisted manual selection (NVS key T221MODE), Drive by default.
   std::atomic<uint8_t> test_221_mode{initial_221_test_mode()};
-  // Auto full mode (persisted setting T221FULL). The web task only bumps the sequence counters; update_values()
-  // (battery task) owns test_221_mode changes made by the automation and all the state below.
+  // Auto full mode (persisted setting T221FULL, read at boot). The web task only bumps the manual click counter;
+  // update_values() (battery task) owns test_221_mode changes made by the automation and all the state below.
   std::atomic<uint32_t> manual_221_seq{0};  // incremented by every manual set_221_test_mode() call
   uint32_t seen_manual_221_seq = 0;
-  uint32_t seen_auto_221_setting_seq = 0;
   bool auto_221_active = false;        // Conditioning was entered by the automation
   bool manual_drive_override = false;  // user picked Drive while full: hold off until real SOC < 98 % and top cell low
   uint16_t auto_221_entry_real_soc = 0;  // real SOC (0.01 %) when the automation entered; a 2 % drop exits
@@ -1350,11 +1349,13 @@ class TeslaBattery : public UdsCanBattery {
   bool CP_a096_pilotWake = false;
 };
 
-// Auto full mode setting (persisted, key T221FULL): 0 off, 2 Conditioning (legacy 1 = Accessory is read as 2).
-// Default 0.
-uint8_t get_tesla_221_auto_mode();
-// Stores the value in RAM and, with persist set, in NVS. Notifies every Tesla pack of the change.
-void set_tesla_221_auto_mode(uint8_t mode, bool persist);
+// Auto full mode setting (persisted, key T221FULL): 0 off, 2 switch to Conditioning. Default 0.
+// Loaded from NVS at boot, so a change on the Settings page takes effect after a reboot.
+extern uint8_t tesla_221_auto_mode;
+// Stored T221FULL -> setting: only 2 enables Conditioning, anything else (including a legacy 1) is off.
+inline uint8_t normalize_tesla_221_auto_mode(uint32_t stored) {
+  return stored == 2 ? 2 : 0;
+}
 
 // Manually selected 0x221 mode test selection (persisted, key T221MODE): 0 Drive, 2 Conditioning (legacy
 // 1 = Accessory boots as Drive). Default 0. Seeds test_221_mode of every Tesla pack constructed afterwards.
