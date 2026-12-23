@@ -349,12 +349,12 @@ class TeslaBattery : public UdsCanBattery {
   uint32_t seen_manual_221_seq = 0;
   bool auto_221_active = false;        // Conditioning was entered by the automation
   bool auto_221_topped_out = false;    // latched true when pack hits any full / top-out trigger
-  bool auto_221_done = false;          // set on 2 min continuous BMS_balanceState == IDLE exit
+  bool auto_221_done = false;          // set on 30 min continuous BMS_balanceState == IDLE exit
   bool manual_drive_override = false;  // user picked Drive while full: hold off until real SOC < 98 % and top cell low
   uint16_t auto_221_entry_real_soc = 0;  // real SOC (0.01 %) at latch/entry; a 2 % drop exits/clears
   bool auto_221_full_timing = false;     // 3 min rest dwell while topped out and |current| < 1 A
   uint32_t auto_221_full_since_ms = 0;
-  bool auto_221_idle_exit_timing = false;  // 2 min continuous BMS_balanceState == IDLE while auto-active
+  bool auto_221_idle_exit_timing = false;  // 30 min continuous BMS_balanceState == IDLE while auto-active
   uint32_t auto_221_idle_exit_since_ms = 0;
   bool auto_221_charge_clear_timing = false;  // 30 s continuous >= 2 A charge to clear done & topped_out
   uint32_t auto_221_charge_clear_since_ms = 0;
