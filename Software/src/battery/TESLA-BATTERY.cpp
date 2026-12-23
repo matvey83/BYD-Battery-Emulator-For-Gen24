@@ -675,7 +675,14 @@ void TeslaBattery::
     balancing_detector.restart_measurement(now_ms, datalayer_battery->status.balancing_inference);
   }
   last_balancing_vehicle_state = vehicleState;
-  balancing_detector.update(now_ms, datalayer_battery->status.current_dA, datalayer_battery->status.cell_voltages_mV,
+  // "Start measuring now" from the cell monitor. Taken once, so a click made while not settling
+  // does not start measuring later
+  if (datalayer_battery->status.balancing_skip_settle_requested) {
+    datalayer_battery->status.balancing_skip_settle_requested = false;
+    balancing_detector.skip_settle(now_ms, datalayer_battery->status.balancing_inference);
+  }
+  // The detector gets the raw 0.1 mV readings of 0x401, not the whole-mV cell voltages
+  balancing_detector.update(now_ms, datalayer_battery->status.current_dA, cell_voltages_dmV,
                             datalayer_battery->info.number_of_cells,
                             datalayer_battery->info.chemistry == battery_chemistry_enum::LFP ? 3350 : 4000,
                             datalayer_battery->status.balancing_inference);
@@ -1579,12 +1586,15 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
       }
       if (rx_frame.data.u8[1] == 0x2A)  // full frame, 3 cell voltages
       {
-        brick_volts = ((rx_frame.data.u8[3] << 8) | rx_frame.data.u8[2]) / 10;
-        datalayer_battery->status.cell_voltages_mV[mux * 3] = brick_volts;
-        brick_volts = ((rx_frame.data.u8[5] << 8) | rx_frame.data.u8[4]) / 10;
-        datalayer_battery->status.cell_voltages_mV[1 + mux * 3] = brick_volts;
-        brick_volts = ((rx_frame.data.u8[7] << 8) | rx_frame.data.u8[6]) / 10;
-        datalayer_battery->status.cell_voltages_mV[2 + mux * 3] = brick_volts;
+        brick_volts = ((rx_frame.data.u8[3] << 8) | rx_frame.data.u8[2]);  // 0.1 mV
+        cell_voltages_dmV[mux * 3] = brick_volts;
+        datalayer_battery->status.cell_voltages_mV[mux * 3] = brick_volts / 10;
+        brick_volts = ((rx_frame.data.u8[5] << 8) | rx_frame.data.u8[4]);
+        cell_voltages_dmV[1 + mux * 3] = brick_volts;
+        datalayer_battery->status.cell_voltages_mV[1 + mux * 3] = brick_volts / 10;
+        brick_volts = ((rx_frame.data.u8[7] << 8) | rx_frame.data.u8[6]);
+        cell_voltages_dmV[2 + mux * 3] = brick_volts;
+        datalayer_battery->status.cell_voltages_mV[2 + mux * 3] = brick_volts / 10;
 
         mux_max = (mux > mux_max) ? mux : mux_max;
         if (mux == 0u) {
@@ -1606,8 +1616,9 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
         }
       } else if (rx_frame.data.u8[1] == 0x02)  // final, partial frame: only 1 cell voltage present
       {
-        brick_volts = ((rx_frame.data.u8[3] << 8) | rx_frame.data.u8[2]) / 10;
-        datalayer_battery->status.cell_voltages_mV[mux * 3] = brick_volts;
+        brick_volts = ((rx_frame.data.u8[3] << 8) | rx_frame.data.u8[2]);  // 0.1 mV
+        cell_voltages_dmV[mux * 3] = brick_volts;
+        datalayer_battery->status.cell_voltages_mV[mux * 3] = brick_volts / 10;
 
         // This is always the last frame in the sequence, so total cells = mux*3 + 1
         datalayer_battery->info.number_of_cells = mux * 3 + 1;

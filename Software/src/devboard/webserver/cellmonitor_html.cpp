@@ -135,12 +135,12 @@ imbalanceClass=v=>v>30?'red':v>10?'yellow':'',
 h=s=>(s/3600).toFixed(1)+' h',
 restVerdict=([ph,ps,v,r,c,w,s0,s1,dh,dm,f0,f1,f2,mv],sp)=>{
 const L=['','Balancing','Not balancing','Balancing: inconclusive'],O=['#555','#0ff','#999','#f90'],
-x=['',' The rest ended after '+h(w)+', 2 h are needed.',' The cells were within 5 mV, too close to tell.',' Pack voltage dropped too fast to tell balancing from sag.'][r]||'',
+x=['',' The rest ended after '+h(w)+', 60 min of measuring are needed.',' The cells were within 5 mV, too close to tell.',' Pack voltage dropped too fast to tell balancing from sag.'][r]||'',
 n=v&&('From a '+h(w)+' rest: spread '+s0+' to '+s1+' mV, high cells '+(dh/(w||1)*360).toFixed(1)+' mV/h against the median '
 +(dm/(w||1)*360).toFixed(1)+' mV/h.'+(f0?' Fastest: cells '+[f0,f1,f2].filter(x=>x).join(', ')+'.':'')+x),
 q=v?' Last rest ('+h(w)+'): '+L[v].replace('Balancing: ','').toLowerCase()+'.':'';
-(u=c?[L[v],O[v],n]:ph==4?['Balancing: waiting',O[0],'Balancing detection needs max cell \u2265 '+(mv/1000).toFixed(2)+' V'+(mv==3350?' (LFP)':'')+q]:ph==2?['Balancing: calculating',O[0],'At rest '+(ps/60|0)+' min. Measuring starts at 60 min and takes 2 h.'+q]
-:ph==3?['Balancing: calculating',O[0],'Measuring '+h(ps)+' of 2.0 h.'+q]
+(u=c?[L[v],O[v],n]:ph==4?['Balancing: waiting',O[0],'Balancing detection needs max cell \u2265 '+(mv/1000).toFixed(2)+' V'+(mv==3350?' (LFP)':'')+q]:ph==2?['Balancing: calculating',O[0],'At rest '+(ps/60|0)+' min. Measuring starts at 60 min (balancing can be flagged from 30 min, full check at 60 min).'+q]
+:ph==3?['Balancing: calculating',O[0],'Measuring '+(ps/60|0)+' min of 60 min.'+q]
 :v?[L[v],O[v],'Current is above 1 A now. '+n]:['Balancing: waiting',O[0],'Checks once the current stays under 1 A.']),
 // No balancing reported, and the cells shown are within 10 mV while the highest cell is in the voltage
 // window detection runs in (not VoltageTooLow, which keeps its hysteresis): nothing to balance
@@ -182,6 +182,11 @@ const k=j.b.length>0,I=!k&&j.i&&restVerdict(j.i,j.d.length?Math.max(...j.d)-Math
 Y.textContent=k?(j.p?'Pending':'Balancing'):I?I[0]:j.a?'Balancing is active now!':'';
 Y.style.background=k?'#0ff':I?I[1]:'#f90';Y.style.color=I&&I[1]=='#555'?'#fff':'#000';Y.hidden=!Y.textContent;
 BL.hidden=!I;BL.textContent=I?I[2]:'';
+// While settling, a button to start measuring now, for a pack that has been at rest for hours
+if(I&&j.i[0]==2){const k=document.createElement('button');k.textContent='Start measuring now';k.style.marginLeft='8px';
+k.onclick=()=>{if(window.confirm('Has the pack been at rest, with no charging, for at least 1 hour?\nStarting early while the pack is still relaxing can trigger a false balancing reading.'))
+fetch(U.replace('?battery=','/skip_settle?battery=').replace('&data=1',''),{method:'POST'}).catch(()=>0).then(tick)};
+BL.appendChild(k)}
 const c=d.filter(x=>x);
 if(!c.length){E=0;L=Tx='';build(null);p=-1;V.textContent='Value: ...';T.textContent=j.n?j.n+' cells configured, but cellvoltages not yet read':'Amount of cells unknown. Cellvoltages not yet read';return}
 // E = bars laid out. The count is known up front, or the usual 96 until the pack reports it, so the bars keep their width as cells arrive.
