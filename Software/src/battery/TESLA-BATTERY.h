@@ -240,10 +240,9 @@ class TeslaBattery : public CanBattery {
   uint16_t temp = 0;
   bool mux0_read = false;
   bool mux1_read = false;
-  uint16_t cell_voltages_dmV[MAX_AMOUNT_CELLS] = {};  // Raw 0x401 cell readings, 0.1 mV, for the balancing detector
-  uint16_t brick_volts = 0;                           // per-brick voltage scratch variable (0x401)
-  uint8_t mux_zero_counter = 0;                       // counts mux==0 frames to detect full cell scan
-  uint8_t mux_max = 0;                                // highest mux index seen so far
+  uint16_t brick_volts = 0;      // per-brick voltage scratch variable (0x401)
+  uint8_t mux_zero_counter = 0;  // counts mux==0 frames to detect full cell scan
+  uint8_t mux_max = 0;           // highest mux index seen so far
   uint8_t mux_max_counted = 0xFF;
   uint8_t mux_first = 0xFF;         // first 0x401 page seen: not 0 when the pack was already mid-sequence
   uint16_t provisional_bricks = 0;  // display only: brick count guessed at the first wrap, until number_of_cells is set

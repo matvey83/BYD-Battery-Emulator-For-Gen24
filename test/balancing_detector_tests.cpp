@@ -5,15 +5,6 @@
 
 namespace {
 
-// The tests write the cells in whole mV, as before; the detector takes raw 0.1 mV readings
-uint16_t dmV_buffer[MAX_AMOUNT_CELLS + 1];
-const uint16_t* dmV(const uint16_t* cells_mV, uint16_t count) {
-  for (uint16_t i = 0; i < count && i < MAX_AMOUNT_CELLS + 1; i++) {
-    dmV_buffer[i] = (uint16_t)(cells_mV[i] * 10);
-  }
-  return dmV_buffer;
-}
-
 constexpr uint8_t CELLS = 96;
 constexpr uint32_t HOUR = 3600;
 constexpr uint16_t THRESHOLD = 4000;  // Non-LFP; the voltage gate tests pass their own
@@ -41,7 +32,7 @@ struct Pack {
                          (high ? bleed_mV_h * hours : 0) + (int)((now_s * 7 + i * 13) % 3) - 1;
         cells[i] = (uint16_t)(mV + 0.5f);
       }
-      detector.update(now_s * 1000u, current_dA, dmV(cells, CELLS), CELLS, threshold_mV, out);
+      detector.update(now_s * 1000u, current_dA, cells, CELLS, threshold_mV, out);
     }
   }
 };
@@ -56,7 +47,7 @@ TEST(BalancingDetector, HighCellsFallingFasterIsBalancing) {
   EXPECT_EQ(pack.out.verdict, BalancingVerdict::Detected);
   EXPECT_TRUE(pack.out.verdict_current);
   EXPECT_LT(pack.out.spread_end_mV, pack.out.spread_start_mV);
-  EXPECT_LT(pack.out.high_dV_dmV, pack.out.median_dV_dmV);  // The high cells fell faster than the median
+  EXPECT_LT(pack.out.high_dV_dmV, pack.out.median_dV_dmV - 30);
   EXPECT_EQ(pack.out.fastest[0] % 10, 4);  // Cell numbers count from 1, the high cells are 4, 14, 24...
 }
 
@@ -67,17 +58,17 @@ TEST(BalancingDetector, WholePackDriftIsNotBalancing) {
   EXPECT_EQ(pack.out.verdict, BalancingVerdict::NotDetected);
 }
 
-TEST(BalancingDetector, CalculatingUntilSettledAndDetectedFromThirtyMinutes) {
+TEST(BalancingDetector, CalculatingUntilSettledAndMeasuredTwoHours) {
   Pack pack;
   pack.bleed_mV_h = -2.0f;
   pack.run(59 * 60);
   EXPECT_EQ(pack.out.phase, BalancingRestPhase::Settling);
   EXPECT_EQ(pack.out.verdict, BalancingVerdict::None);
-  pack.run(29 * 60);
+  pack.run(2 * HOUR);
   EXPECT_EQ(pack.out.phase, BalancingRestPhase::Measuring);
   EXPECT_EQ(pack.out.verdict, BalancingVerdict::None);
-  pack.run(3 * 60);
-  EXPECT_EQ(pack.out.verdict, BalancingVerdict::Detected);  // Reported from 30 minutes of measuring on
+  pack.run(2 * 60);
+  EXPECT_EQ(pack.out.verdict, BalancingVerdict::Detected);
 }
 
 TEST(BalancingDetector, RelaxationBeforeTheBaselineIsIgnored) {
@@ -93,7 +84,7 @@ TEST(BalancingDetector, RelaxationBeforeTheBaselineIsIgnored) {
 TEST(BalancingDetector, CurrentEndsTheRest) {
   Pack pack;
   pack.bleed_mV_h = -2.0f;
-  pack.run(60 * 60 + 20 * 60);
+  pack.run(60 * 60 + HOUR);
   pack.run(1, 50);  // 5 A
   EXPECT_EQ(pack.out.phase, BalancingRestPhase::NotAtRest);
   EXPECT_EQ(pack.out.verdict, BalancingVerdict::Inconclusive);
@@ -139,7 +130,7 @@ TEST(BalancingDetector, CellCountChangeStartsOver) {
   Pack pack;
   pack.run(60 * 60 + HOUR);
   EXPECT_EQ(pack.out.phase, BalancingRestPhase::Measuring);
-  pack.detector.update(pack.now_s * 1000u, 0, dmV(pack.cells, CELLS - 1), CELLS - 1, THRESHOLD, pack.out);
+  pack.detector.update(pack.now_s * 1000u, 0, pack.cells, CELLS - 1, THRESHOLD, pack.out);
   EXPECT_EQ(pack.out.phase, BalancingRestPhase::Settling);
   EXPECT_EQ(pack.out.phase_s, 0u);
 }
@@ -153,7 +144,7 @@ static void run_from(Pack& pack, uint32_t start_ms, uint32_t seconds, int32_t cu
                        (high ? pack.bleed_mV_h * hours : 0) + (int)((pack.now_s * 7 + i * 13) % 3) - 1;
       pack.cells[i] = (uint16_t)(mV + 0.5f);
     }
-    pack.detector.update(start_ms + pack.now_s * 1000u, current_dA, dmV(pack.cells, CELLS), CELLS, THRESHOLD, pack.out);
+    pack.detector.update(start_ms + pack.now_s * 1000u, current_dA, pack.cells, CELLS, THRESHOLD, pack.out);
   }
 }
 
@@ -167,13 +158,11 @@ TEST(BalancingDetector, MillisWraparoundKeepsTheRestTiming) {
   run_from(wrapped, start, 59 * 60);
   EXPECT_EQ(wrapped.out.phase, BalancingRestPhase::Settling);
   EXPECT_EQ(wrapped.out.phase_s, plain.out.phase_s);
-  run_from(plain, 0, 29 * 60);
-  run_from(wrapped, start, 29 * 60);
+  run_from(plain, 0, 2 * HOUR);
+  run_from(wrapped, start, 2 * HOUR);
   EXPECT_EQ(wrapped.out.phase, BalancingRestPhase::Measuring);
   EXPECT_EQ(wrapped.out.phase_s, plain.out.phase_s);
   EXPECT_EQ(wrapped.out.verdict, BalancingVerdict::None);
-  run_from(plain, 0, 2 * HOUR - 29 * 60);
-  run_from(wrapped, start, 2 * HOUR - 29 * 60);
   run_from(plain, 0, 2 * HOUR + 5 * 60);
   run_from(wrapped, start, 2 * HOUR + 5 * 60);
   EXPECT_EQ(wrapped.out.verdict, BalancingVerdict::Detected);
@@ -214,7 +203,7 @@ TEST(BalancingDetector, PartialZeroReadingsDoNotDisturbTheBaseline) {
                        (high ? partial.bleed_mV_h * hours : 0) + (int)((s * 7 + i * 13) % 3) - 1;
       partial.cells[i] = (s < 60 * 60 + HOUR + 5 * 60 && (i == 3 || i == 20)) ? 0 : (uint16_t)(mV + 0.5f);
     }
-    partial.detector.update(s * 1000u, 0, dmV(partial.cells, CELLS), CELLS, THRESHOLD, partial.out);
+    partial.detector.update(s * 1000u, 0, partial.cells, CELLS, THRESHOLD, partial.out);
     partial.now_s++;
     EXPECT_EQ(partial.out.phase, BalancingRestPhase::Measuring);
   }
@@ -229,16 +218,16 @@ TEST(BalancingDetector, CellNeverReadEndsTheRest) {
   uint16_t cells[CELLS];
   std::fill(cells, cells + CELLS, 4100);
   cells[5] = 0;  // Never read since boot
-  fresh.update(0, 0, dmV(cells, CELLS), CELLS, THRESHOLD, out);
+  fresh.update(0, 0, cells, CELLS, THRESHOLD, out);
   EXPECT_EQ(out.phase, BalancingRestPhase::NotAtRest);
 }
 
 TEST(BalancingDetector, InvalidCellCountsAreIgnored) {
   Pack pack;
   pack.bleed_mV_h = -2.0f;
-  pack.run(60 * 60 + 20 * 60);
+  pack.run(60 * 60 + HOUR);
   EXPECT_EQ(pack.out.phase, BalancingRestPhase::Measuring);
-  pack.detector.update(pack.now_s * 1000u, 0, dmV(pack.cells, 0), 0, THRESHOLD, pack.out);
+  pack.detector.update(pack.now_s * 1000u, 0, pack.cells, 0, THRESHOLD, pack.out);
   EXPECT_EQ(pack.out.phase, BalancingRestPhase::NotAtRest);
   EXPECT_EQ(pack.out.verdict, BalancingVerdict::Inconclusive);
   EXPECT_EQ(pack.out.reason, BalancingInconclusive::RestTooShort);
@@ -248,14 +237,14 @@ TEST(BalancingDetector, InvalidCellCountsAreIgnored) {
   BalancingDetector detector;
   BalancingInference out;
   for (uint32_t s = 0; s < 60; s++) {
-    detector.update(s * 1000u, 0, dmV(many, MAX_AMOUNT_CELLS + 1), MAX_AMOUNT_CELLS + 1, THRESHOLD, out);
+    detector.update(s * 1000u, 0, many, MAX_AMOUNT_CELLS + 1, THRESHOLD, out);
   }
   EXPECT_EQ(out.phase, BalancingRestPhase::NotAtRest);
   EXPECT_EQ(out.verdict, BalancingVerdict::None);
 
   // The largest valid count works
   for (uint32_t s = 0; s < 60; s++) {
-    detector.update(s * 1000u, 0, dmV(many, MAX_AMOUNT_CELLS), MAX_AMOUNT_CELLS, THRESHOLD, out);
+    detector.update(s * 1000u, 0, many, MAX_AMOUNT_CELLS, THRESHOLD, out);
   }
   EXPECT_EQ(out.phase, BalancingRestPhase::Settling);
 }
@@ -298,21 +287,21 @@ TEST(BalancingDetector, RestartWhileMeasuringStartsANewWindowWithoutSettling) {
   EXPECT_EQ(pack.out.phase, BalancingRestPhase::Measuring);  // No settling again
   EXPECT_LE(pack.out.phase_s, 1u);
 
-  pack.run(59 * 60);
+  pack.run(2 * HOUR - 2);
   EXPECT_EQ(pack.out.phase, BalancingRestPhase::Measuring);
-  EXPECT_FALSE(pack.out.verdict_current);  // Not measured for 60 minutes yet
+  EXPECT_FALSE(pack.out.verdict_current);  // Not measured for 2 hours yet
   pack.run(2 * 60);
   EXPECT_EQ(pack.out.phase, BalancingRestPhase::Measuring);
   EXPECT_TRUE(pack.out.verdict_current);
   EXPECT_EQ(pack.out.verdict, BalancingVerdict::NotDetected);  // Judged against the new baseline
-  EXPECT_GE(pack.out.window_s, HOUR);
-  EXPECT_LT(pack.out.window_s, HOUR + 3 * 60);
+  EXPECT_GE(pack.out.window_s, 2 * HOUR);
+  EXPECT_LT(pack.out.window_s, 2 * HOUR + 3 * 60);
 }
 
 TEST(BalancingDetector, RestartWhileMeasuringBeforeAnyVerdict) {
   Pack pack;
   pack.bleed_mV_h = -2.0f;
-  pack.run(60 * 60 + 20 * 60);
+  pack.run(60 * 60 + HOUR);
   ASSERT_EQ(pack.out.phase, BalancingRestPhase::Measuring);
   ASSERT_EQ(pack.out.verdict, BalancingVerdict::None);
   pack.detector.restart_measurement(pack.now_s * 1000u, pack.out);
@@ -406,7 +395,7 @@ static void run_flat(Pack& pack, uint16_t level_mV, uint32_t seconds) {
     for (uint8_t i = 0; i < CELLS; i++) {
       pack.cells[i] = (uint16_t)(level_mV + (int)((pack.now_s * 7 + i * 13) % 3) - 1);  // +-1 mV noise
     }
-    pack.detector.update(pack.now_s * 1000u, 0, dmV(pack.cells, CELLS), CELLS, pack.threshold_mV, pack.out);
+    pack.detector.update(pack.now_s * 1000u, 0, pack.cells, CELLS, pack.threshold_mV, pack.out);
   }
 }
 
@@ -476,7 +465,7 @@ TEST(BalancingDetector, LfpTopKneeSagIsInconclusiveNotBalancing) {
       const float start = 3494.0f + 74.0f * q, end = 3404.0f + 34.0f * q;
       pack.cells[i] = (uint16_t)(start + f * (end - start) + (int)((s * 7 + i * 13) % 3) - 1 + 0.5f);
     }
-    pack.detector.update(pack.now_s * 1000u, 0, dmV(pack.cells, CELLS), CELLS, 3350, pack.out);
+    pack.detector.update(pack.now_s * 1000u, 0, pack.cells, CELLS, 3350, pack.out);
   }
   EXPECT_EQ(pack.out.phase, BalancingRestPhase::Measuring);
   EXPECT_LT(pack.out.spread_end_mV, pack.out.spread_start_mV);
@@ -499,214 +488,10 @@ TEST(BalancingDetector, LfpBalancingWithSlowMedianDriftIsDetected) {
           3500.0f + (i % 4) + (high ? 40.0f - 9.5f * hours : -3.0f * hours) + (int)((s * 7 + i * 13) % 3) - 1;
       pack.cells[i] = (uint16_t)(mV + 0.5f);
     }
-    pack.detector.update(pack.now_s * 1000u, 0, dmV(pack.cells, CELLS), CELLS, 3350, pack.out);
+    pack.detector.update(pack.now_s * 1000u, 0, pack.cells, CELLS, 3350, pack.out);
   }
   EXPECT_EQ(pack.out.phase, BalancingRestPhase::Measuring);
   EXPECT_NEAR(pack.out.median_dV_dmV, -120, 15);  // About 3 mV/h over 4 h
   EXPECT_EQ(pack.out.verdict, BalancingVerdict::Detected);
   EXPECT_EQ(pack.out.reason, BalancingInconclusive::None);
-}
-
-// Raw 0.1 mV readings, one sample a second. Cells are spread evenly from -spread/2 to +spread/2
-// around 4100 mV. Balancing shrinks every cell's offset in proportion to it, by k per hour.
-// Readings carry uniform noise of +-noise_dmV (in 0.1 mV), from a deterministic generator.
-struct RawPack {
-  float spread_dmV = 140;
-  float k_per_h = 0.0f;
-  float noise_dmV = 0.4f;  // 0.04 mV, quiet DRIVE
-  float drift_dmV_h = -5.0f;
-  bool correlated = true;
-  bool uncorrelated_drift = false;
-  BalancingDetector detector;
-  BalancingInference out;
-  uint16_t cells[CELLS] = {};
-  uint32_t now_s = 0;
-  uint32_t rng = 12345;
-
-  float noise() {
-    rng = rng * 1664525u + 1013904223u;
-    return ((rng >> 8) & 0xFFFF) / 65535.0f * 2.0f * noise_dmV - noise_dmV;
-  }
-  float offset(uint8_t k) const { return -spread_dmV / 2 + spread_dmV * k / (CELLS - 1); }
-
-  void run(uint32_t seconds, int32_t current_dA = 0) {
-    for (uint32_t s = 0; s < seconds; s++, now_s++) {
-      const float hours = now_s / 3600.0f;
-      for (uint8_t i = 0; i < CELLS; i++) {
-        const float x = offset(i);
-        float y = x;
-        if (correlated) {
-          y = x * (1.0f - k_per_h * hours);
-        } else {
-          // Same offsets and the same changes, but the change is not tied to the starting offset
-          y = x - offset((uint8_t)((i * 37) % CELLS)) * k_per_h * hours;
-        }
-        if (uncorrelated_drift) {
-          y += ((i * 53) % 7 - 3) * 0.3f * hours;
-        }
-        const float v = 41000.0f + y + drift_dmV_h * hours + noise();
-        cells[i] = (uint16_t)(v + 0.5f);
-      }
-      detector.update(now_s * 1000u, current_dA, cells, CELLS, THRESHOLD, out);
-    }
-  }
-};
-
-TEST(BalancingDetector, RawQuietDriveSlowBleedIsDetectedAtThirtyMinutes) {
-  RawPack pack;
-  pack.k_per_h = 0.037f;
-  pack.run(BalancingDetector::SETTLE_S + 29 * 60);
-  EXPECT_EQ(pack.out.verdict, BalancingVerdict::None);
-  pack.run(2 * 60);
-  EXPECT_EQ(pack.out.phase, BalancingRestPhase::Measuring);
-  EXPECT_EQ(pack.out.verdict, BalancingVerdict::Detected);
-  EXPECT_NEAR(pack.out.spread_start_mV, 14, 1);
-}
-
-TEST(BalancingDetector, RawNoisyConditioningSlowBleedIsDetectedAtThirtyMinutes) {
-  RawPack pack;
-  pack.k_per_h = 0.037f;
-  pack.noise_dmV = 3.0f;  // 0.30 mV
-  pack.run(BalancingDetector::SETTLE_S + 31 * 60);
-  EXPECT_EQ(pack.out.phase, BalancingRestPhase::Measuring);
-  EXPECT_EQ(pack.out.verdict, BalancingVerdict::Detected);
-}
-
-TEST(BalancingDetector, RawWideSpreadSlowBleedIsDetectedAtThirtyMinutes) {
-  for (float noise : {0.4f, 3.0f}) {
-    RawPack pack;
-    pack.spread_dmV = 260;
-    pack.k_per_h = 0.037f;
-    pack.noise_dmV = noise;
-    pack.run(BalancingDetector::SETTLE_S + 31 * 60);
-    EXPECT_EQ(pack.out.verdict, BalancingVerdict::Detected) << noise;
-    EXPECT_NEAR(pack.out.spread_start_mV, 26, 1);
-  }
-}
-
-TEST(BalancingDetector, RawFlatNoiseIsNotDetected) {
-  for (float noise : {0.4f, 3.0f}) {
-    RawPack pack;
-    pack.noise_dmV = noise;
-    pack.run(BalancingDetector::SETTLE_S + 45 * 60);
-    EXPECT_EQ(pack.out.phase, BalancingRestPhase::Measuring);
-    EXPECT_EQ(pack.out.verdict, BalancingVerdict::None) << noise;  // Still measuring, no verdict before 60 min
-    pack.run(16 * 60);
-    EXPECT_EQ(pack.out.verdict, BalancingVerdict::NotDetected) << noise;
-    pack.run(2 * HOUR);
-    EXPECT_EQ(pack.out.verdict, BalancingVerdict::NotDetected) << noise;
-  }
-}
-
-TEST(BalancingDetector, RawUncorrelatedDriftIsNotDetected) {
-  RawPack pack;
-  pack.k_per_h = 0.037f;
-  pack.correlated = false;
-  pack.run(BalancingDetector::SETTLE_S + 2 * HOUR);
-  EXPECT_NE(pack.out.verdict, BalancingVerdict::Detected);
-}
-
-TEST(BalancingDetector, RawProportionalSagIsInconclusive) {
-  RawPack pack;
-  pack.k_per_h = 0.037f;
-  pack.drift_dmV_h = -200.0f;  // Median falls 20 mV/h
-  pack.run(BalancingDetector::SETTLE_S + 61 * 60);
-  EXPECT_EQ(pack.out.verdict, BalancingVerdict::Inconclusive);
-  EXPECT_EQ(pack.out.reason, BalancingInconclusive::MedianSag);
-}
-
-TEST(BalancingDetector, SpreadIsReportedFromTheBaselineAverageAndTheCurrentEstimate) {
-  RawPack pack;
-  pack.spread_dmV = 260;
-  pack.noise_dmV = 0.0f;
-  pack.drift_dmV_h = 0.0f;
-  pack.run(BalancingDetector::SETTLE_S + 61 * 60);
-  EXPECT_EQ(pack.out.spread_start_mV, 26);
-  EXPECT_EQ(pack.out.spread_end_mV, 26);
-
-  RawPack flat;  // All cells equal: var(x) = 0 and var(y) = 0, no division by zero
-  flat.spread_dmV = 0;
-  flat.noise_dmV = 0.0f;
-  flat.run(BalancingDetector::SETTLE_S + 61 * 60);
-  EXPECT_EQ(flat.out.verdict, BalancingVerdict::Inconclusive);
-  EXPECT_EQ(flat.out.reason, BalancingInconclusive::SmallSpread);
-  EXPECT_EQ(flat.out.spread_start_mV, 0);
-}
-
-TEST(BalancingDetector, SlopeLimitFollowsTheStartingSpread) {
-  EXPECT_NEAR(BalancingDetector::slope_limit(140), -0.0070f, 0.00005f);
-  EXPECT_NEAR(BalancingDetector::slope_limit(240), -0.004083f, 0.00005f);
-  EXPECT_NEAR(BalancingDetector::slope_limit(300), -0.0041f, 0.00005f);
-  EXPECT_LT(BalancingDetector::slope_limit(100), -0.0090f);
-}
-
-TEST(BalancingDetector, SkipSettleStartsMeasuringWhileSettling) {
-  Pack pack;
-  pack.bleed_mV_h = -2.0f;
-  pack.run(20 * 60);
-  ASSERT_EQ(pack.out.phase, BalancingRestPhase::Settling);
-  pack.detector.skip_settle(pack.now_s * 1000u, pack.out);
-  EXPECT_EQ(pack.out.phase, BalancingRestPhase::Measuring);
-  EXPECT_EQ(pack.out.phase_s, 0u);
-
-  pack.run(1);
-  EXPECT_EQ(pack.out.phase, BalancingRestPhase::Measuring);  // Settling is not waited out
-  EXPECT_LE(pack.out.phase_s, 1u);
-  pack.run(2 * HOUR + 2 * 60);
-  EXPECT_EQ(pack.out.phase, BalancingRestPhase::Measuring);
-  EXPECT_EQ(pack.out.verdict, BalancingVerdict::Detected);  // Judged against the baseline taken at the skip
-  EXPECT_GE(pack.out.window_s, 2 * HOUR);
-  EXPECT_LT(pack.out.window_s, 2 * HOUR + 3 * 60);
-}
-
-TEST(BalancingDetector, SkipSettleDoesNothingOutsideSettling) {
-  // Not at rest
-  Pack idle;
-  idle.detector.skip_settle(0, idle.out);
-  idle.run(1, 50);
-  ASSERT_EQ(idle.out.phase, BalancingRestPhase::NotAtRest);
-  idle.detector.skip_settle(idle.now_s * 1000u, idle.out);
-  EXPECT_EQ(idle.out.phase, BalancingRestPhase::NotAtRest);
-  idle.run(1);
-  EXPECT_EQ(idle.out.phase, BalancingRestPhase::Settling);
-  EXPECT_LE(idle.out.phase_s, 1u);  // The rest still settles from its start
-
-  // Measuring: the baseline and the window stay
-  Pack measuring;
-  measuring.bleed_mV_h = -2.0f;
-  measuring.run(BalancingDetector::SETTLE_S + HOUR);
-  ASSERT_EQ(measuring.out.phase, BalancingRestPhase::Measuring);
-  const uint32_t phase_s = measuring.out.phase_s;
-  measuring.detector.skip_settle(measuring.now_s * 1000u, measuring.out);
-  EXPECT_EQ(measuring.out.phase, BalancingRestPhase::Measuring);
-  EXPECT_EQ(measuring.out.phase_s, phase_s);
-  measuring.run(1);
-  EXPECT_EQ(measuring.out.phase_s, phase_s + 1);
-
-  // Below the voltage gate
-  Pack low;
-  low.bleed_mV_h = -2.0f;
-  low.base_mV = THRESHOLD - 40;
-  low.run(30 * 60);
-  ASSERT_EQ(low.out.phase, BalancingRestPhase::VoltageTooLow);
-  low.detector.skip_settle(low.now_s * 1000u, low.out);
-  EXPECT_EQ(low.out.phase, BalancingRestPhase::VoltageTooLow);
-  low.run(1);
-  EXPECT_EQ(low.out.phase, BalancingRestPhase::VoltageTooLow);
-}
-
-TEST(BalancingDetector, SkipSettleDoesNothingBeforeEveryCellWasRead) {
-  BalancingDetector detector;
-  BalancingInference out;
-  uint16_t cells[CELLS];
-  std::fill(cells, cells + CELLS, 4100);
-  cells[5] = 0;  // Never read since boot
-  for (uint32_t s = 0; s < 10 * 60; s++) {
-    detector.update(s * 1000u, 0, dmV(cells, CELLS), CELLS, THRESHOLD, out);
-  }
-  ASSERT_EQ(out.phase, BalancingRestPhase::NotAtRest);
-  detector.skip_settle(10 * 60 * 1000u, out);
-  EXPECT_EQ(out.phase, BalancingRestPhase::NotAtRest);
-  detector.update(10 * 60 * 1000u, 0, dmV(cells, CELLS), CELLS, THRESHOLD, out);
-  EXPECT_EQ(out.phase, BalancingRestPhase::NotAtRest);
 }
