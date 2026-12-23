@@ -145,8 +145,7 @@ q=v?' Last rest ('+h(w)+'): '+L[v].replace('Balancing: ','').toLowerCase()+'.':'
 // No balancing reported, and the cells shown are within 10 mV while the highest cell is in the voltage
 // window detection runs in (not VoltageTooLow, which keeps its hysteresis): nothing to balance
 e=ph!=4&&(v==2||v==3&&r==2)&&(c||ph!=2&&ph!=3);
-// When replaced, the line under the badge drops 'too close to tell', which would contradict the badge
-return e&&sp<=10?['No balancing needed',O[2],r==2?u[2].replace(x,''):u[2]]:u},
+return e&&sp<=10?['No balancing needed',O[2],u[2]]:u},
 cellAtGrouped=(n,m,width,x)=>{x-=PAD;width-=2*PAD;if(!(x>=0&&x<width))return -1;const g=moduleGroups(n,m);if(!g)return -1;const inner=width-GAP*(g.length-1);if(inner<=0)return -1;const unit=inner/n;let acc=0,cell=0;for(let i=0;i<g.length;i++){if(i){if(x<acc+GAP)return -1;acc+=GAP}const w=unit*g[i].size;if(x<acc+w)return cell+Math.min(g[i].size-1,Math.max(0,(x-acc)/unit|0));acc+=w;cell+=g[i].size}return -1};
 const H=(j,o,z=b[j])=>{B[j].style.background=o?'#fff':z?'#0ff':'blue';C.children[j].style.background=o?z?'#066':'blue':''},
 S=i=>{if(!d[i])return;if(d[p])H(p,0);H(p=i,1);V.textContent='Cell '+(i+1)+': '+d[i]+' mV'+(b[i]?' (balancing)':'')},
