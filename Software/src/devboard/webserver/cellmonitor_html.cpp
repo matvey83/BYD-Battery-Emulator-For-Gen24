@@ -126,26 +126,22 @@ const char panel[] =
 // next to invisible on the two pixel wide bars of a phone.
 const char page_script[] = R"html(<script>
 const g=i=>document.getElementById(i),G=g('graph'),V=g('val'),C=g('cells'),T=g('volt'),Y=g('lgd'),BL=g('bal'),P=G.parentNode;
-let d=[],b=[],B=[],K=[],R=[],p=-1,t,M,E=0,u,e,sLo=0,sHi=0,lo=0,sc=1,L='',Tx='',Q=J,F=0,busy=0;
+let d=[],b=[],B=[],K=[],R=[],p=-1,t,M,E=0,sLo=0,sHi=0,lo=0,sc=1,L='',Tx='',Q=J,F=0,busy=0;
 const GAP=6,PAD=4;
 const modulesRow=m=>m?'<br>Modules: '+m.length:'',
 moduleGroups=(n,m)=>{if(!m||m.length<2||m.reduce((a,x)=>a+x)!=n)return null;const g=[];let i=0;for(let k=0;k<m.length;k++){g.push({i0:i,i1:i+m[k],size:m[k],label:'M'+(k+1)});i+=m[k]}return g},
 moduleImbalance=(d,g)=>{const s=d.slice(g.i0,g.i1).filter(x=>x);return s.length?Math.max(...s)-Math.min(...s):0},
 imbalanceClass=v=>v>30?'red':v>10?'yellow':'',
 h=s=>(s/3600).toFixed(1)+' h',
-restVerdict=([ph,ps,v,r,c,w,s0,s1,dh,dm,f0,f1,f2,mv],sp)=>{
+restVerdict=([ph,ps,v,r,c,w,s0,s1,dh,dm,f0,f1,f2,mv])=>{
 const L=['','Balancing','Not balancing','Balancing: inconclusive'],O=['#555','#0ff','#999','#f90'],
 x=['',' The rest ended after '+h(w)+', 2 h are needed.',' The cells were within 5 mV, too close to tell.'][r]||'',
 n=v&&('From a '+h(w)+' rest: spread '+s0+' to '+s1+' mV, high cells '+(dh/(w||1)*360).toFixed(1)+' mV/h against the median '
 +(dm/(w||1)*360).toFixed(1)+' mV/h.'+(f0?' Fastest: cells '+[f0,f1,f2].filter(x=>x).join(', ')+'.':'')+x),
 q=v?' Last rest ('+h(w)+'): '+L[v].replace('Balancing: ','').toLowerCase()+'.':'';
-(u=c?[L[v],O[v],n]:ph==4?['Balancing: waiting',O[0],'Balancing detection needs max cell \u2265 '+(mv/1000).toFixed(2)+' V'+(mv==3350?' (LFP)':'')+q]:ph==2?['Balancing: calculating',O[0],'At rest '+(ps/60|0)+' min. Measuring starts at 45 min and takes 2 h.'+q]
+return c?[L[v],O[v],n]:ph==4?['Balancing: waiting',O[0],'Balancing detection needs max cell \u2265 '+(mv/1000).toFixed(2)+' V'+(mv==3350?' (LFP)':'')+q]:ph==2?['Balancing: calculating',O[0],'At rest '+(ps/60|0)+' min. Measuring starts at 45 min and takes 2 h.'+q]
 :ph==3?['Balancing: calculating',O[0],'Measuring '+h(ps)+' of 2.0 h.'+q]
-:v?[L[v],O[v],'Current is above 2 A now. '+n]:['Balancing: waiting',O[0],'Checks once the current stays under 2 A.']),
-// No balancing reported, and the cells shown are within 10 mV while the highest cell is in the voltage
-// window detection runs in (not VoltageTooLow, which keeps its hysteresis): nothing to balance
-e=ph!=4&&(v==2||v==3&&r==2)&&(c||ph!=2&&ph!=3);
-return e&&sp<=10?['No balancing needed',O[2],u[2]]:u},
+:v?[L[v],O[v],'Current is above 2 A now. '+n]:['Balancing: waiting',O[0],'Checks once the current stays under 2 A.']},
 cellAtGrouped=(n,m,width,x)=>{x-=PAD;width-=2*PAD;if(!(x>=0&&x<width))return -1;const g=moduleGroups(n,m);if(!g)return -1;const inner=width-GAP*(g.length-1);if(inner<=0)return -1;const unit=inner/n;let acc=0,cell=0;for(let i=0;i<g.length;i++){if(i){if(x<acc+GAP)return -1;acc+=GAP}const w=unit*g[i].size;if(x<acc+w)return cell+Math.min(g[i].size-1,Math.max(0,(x-acc)/unit|0));acc+=w;cell+=g[i].size}return -1};
 const H=(j,o,z=b[j])=>{B[j].style.background=o?'#fff':z?'#0ff':'blue';C.children[j].style.background=o?z?'#066':'blue':''},
 S=i=>{if(!d[i])return;if(d[p])H(p,0);H(p=i,1);V.textContent='Cell '+(i+1)+': '+d[i]+' mV'+(b[i]?' (balancing)':'')},
@@ -177,7 +173,7 @@ e.style.borderColor=mk?'red':'';
 H(i,i==p)},
 draw=j=>{
 d=j.d;M=j.m;b=d.map(()=>0);j.b.forEach(i=>b[i]=1);
-const k=j.b.length>0,I=!k&&j.i&&restVerdict(j.i,j.d.length?Math.max(...j.d)-Math.min(...j.d):1/0);
+const k=j.b.length>0,I=!k&&j.i&&restVerdict(j.i);
 Y.textContent=k?(j.p?'Pending':'Balancing'):I?I[0]:j.a?'Balancing is active now!':'';
 Y.style.background=k?'#0ff':I?I[1]:'#f90';Y.style.color=I&&I[1]=='#555'?'#fff':'#000';Y.hidden=!Y.textContent;
 BL.hidden=!I;BL.textContent=I?I[2]:'';
