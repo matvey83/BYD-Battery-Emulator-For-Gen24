@@ -47,6 +47,7 @@ const char page_head[] = INDEX_HTML_SUBPAGE_STYLE
 .bar{flex:1;border:1px solid #fff}
 .row{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px;margin:10px 0}
 #val,.lgd{font-weight:700}
+#val{visibility:hidden}
 .lgd{padding:2px 8px;border:1px solid transparent;border-radius:4px}
 #graph.grouped{align-items:stretch;height:auto;overflow-x:auto;padding:0 4px 6px}
 #graph.grouped .gap{flex:0 0 6px;border:none}
@@ -132,7 +133,7 @@ moduleImbalance=(d,g)=>{const s=d.slice(g.i0,g.i1).filter(x=>x);return s.length?
 imbalanceClass=v=>v>30?'red':v>10?'yellow':'',
 cellAtGrouped=(n,m,width,x)=>{x-=PAD;width-=2*PAD;if(!(x>=0&&x<width))return -1;const g=moduleGroups(n,m);if(!g)return -1;const inner=width-GAP*(g.length-1);if(inner<=0)return -1;const unit=inner/n;let acc=0,cell=0;for(let i=0;i<g.length;i++){if(i){if(x<acc+GAP)return -1;acc+=GAP}const w=unit*g[i].size;if(x<acc+w)return cell+Math.min(g[i].size-1,Math.max(0,(x-acc)/unit|0));acc+=w;cell+=g[i].size}return -1};
 const H=(j,o,z=b[j])=>{B[j].style.background=o?'#fff':z?'#0ff':'blue';C.children[j].style.background=o?z?'#066':'blue':''},
-S=i=>{if(!d[i])return;if(d[p])H(p,0);H(p=i,1);V.textContent='Cell '+(i+1)+': '+d[i]+' mV'+(b[i]?' (balancing)':'')},
+S=i=>{if(!d[i])return;if(d[p])H(p,0);H(p=i,1);V.style.visibility='visible';V.textContent='Cell '+(i+1)+': '+d[i]+' mV'+(b[i]?' (balancing)':'')},
 // The bars and table cells (a cell's text is its number, a line break and the voltage), empty: paint fills them in.
 build=groups=>{
 G.textContent=C.textContent='';B=[];K=[];R=[];
@@ -166,7 +167,7 @@ const k=j.b.length>0;
 Y.textContent=k?(j.p?'Pending':'Balancing'):j.a?'Balancing is active now!':'';
 Y.style.background=k?'#0ff':'#f90';Y.hidden=!Y.textContent;
 const c=d.filter(x=>x);
-if(!c.length){E=0;L=Tx='';build(null);p=-1;V.textContent='Value: ...';T.textContent=j.n?j.n+' cells configured, but cellvoltages not yet read':'Amount of cells unknown. Cellvoltages not yet read';return}
+if(!c.length){E=0;L=Tx='';build(null);p=-1;V.style.visibility='';T.textContent=j.n?j.n+' cells configured, but cellvoltages not yet read':'Amount of cells unknown. Cellvoltages not yet read';return}
 // E = bars laid out. The count is known up front, or the usual 96 until the pack reports it, so the bars keep their width as cells arrive.
 E=Math.max(j.n||96,d.length);
 // While cells are missing or the count is unknown they were read up to a minute apart, so the BMS's own min and max (l, h) give Min/Max, Delta and the scale.
@@ -181,7 +182,7 @@ if(lay!=L){L=lay;build(groups)}
 // Only a spread marks a min or max, and until the pack reports its cell count only the first of each, so ties of the early cells do not light every bar.
 for(let i=0;i<E;i++)paint(i,cx>cn&&(done&&j.n?d[i]==cn||d[i]==cx:i==fm||i==fx));
 R.forEach(m=>{const v=moduleImbalance(d,m.gr),s=v+' mV',tone=imbalanceClass(v);m.mod.className=tone?'mod '+tone:'mod';if(m.dl.textContent!=s)m.dl.textContent=s});
-d[p]?S(p):(p=-1,V.textContent='Value: ...')},
+d[p]?S(p):(p=-1,V.style.visibility='')},
 wait=j=>!j.n||j.d.filter(x=>x).length<j.n?1000:2000,
 tick=()=>{clearTimeout(t);if(document.hidden||busy)return;busy=1;
 const s=Date.now(),a=new AbortController(),w=setTimeout(()=>a.abort(),8000);let n;
@@ -194,7 +195,7 @@ const i=G.classList.contains('grouped')?cellAtGrouped(E,M,G.scrollWidth,x):(v.cl
 i in d&&S(i)};
 // A mouse that leaves the graph ends its hover: drop the highlight and the readout. A touch has no hover to end,
 // and its pointerleave follows every tap, so touch and pen keep the selection.
-G.onpointerleave=v=>{if(v.pointerType=='mouse'&&p in d){H(p,0);p=-1;V.textContent='Value: ...'}};
+G.onpointerleave=v=>{if(v.pointerType=='mouse'&&p in d){H(p,0);p=-1;V.style.visibility=''}};
 document.addEventListener('visibilitychange',tick);
 draw(J);t=setTimeout(tick,wait(J))
 </script>)html";
