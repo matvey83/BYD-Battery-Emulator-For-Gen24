@@ -228,6 +228,14 @@ static void filter_charge_taper_soc(void) {
   if (band > 10000) {
     band = 10000;
   }
+  /* When SOC scaling caps the top below 100% real, the scaled SOC reaches 100% well before the
+     pack is full, and a band meant for the real top (15% for mandatory-taper batteries) starts
+     tapering much earlier in real SOC. Taper only over the last 1% of scaled SOC instead, so
+     charging keeps nearly the full allowance until close to the scaled top. Without scaling, or
+     with a scaled top of 100%, the band is unchanged. */
+  if (band > 100 && datalayer.battery_settings.soc_scaling_active && soc_window_top() < 10000) {
+    band = 100;
+  }
   if (soc >= (10000 - band)) {
     InstallationLimits limits = installation_limits();
     uint32_t charge_W = limits.charge_W;
