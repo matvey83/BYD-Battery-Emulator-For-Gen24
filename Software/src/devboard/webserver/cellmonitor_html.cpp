@@ -193,9 +193,9 @@ G.onpointerdown=G.onpointermove=v=>{
 const r=G.getBoundingClientRect(),x=v.clientX-r.left-G.clientLeft+G.scrollLeft;
 const i=G.classList.contains('grouped')?cellAtGrouped(E,M,G.scrollWidth,x):(v.clientX-r.left-G.clientLeft)/G.scrollWidth*E|0;
 i in d&&S(i)};
-// A mouse that leaves the graph ends its hover: drop the highlight and the readout. A touch has no hover to end,
+// A mouse that leaves the graph or the table ends its hover: drop the highlight and the readout. A touch has no hover to end,
 // and its pointerleave follows every tap, so touch and pen keep the selection.
-G.onpointerleave=v=>{if(v.pointerType=='mouse'&&p in d){H(p,0);p=-1;V.style.visibility=''}};
+G.onpointerleave=C.onpointerleave=v=>{if(v.pointerType=='mouse'&&p in d){H(p,0);p=-1;V.style.visibility=''}};
 document.addEventListener('visibilitychange',tick);
 draw(J);t=setTimeout(tick,wait(J))
 </script>)html";
