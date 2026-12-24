@@ -6,6 +6,21 @@
 
 /* Do not change code below unless you are sure what you are doing */
 
+int BydCanInverter::soc_override_pptt() const {
+  if (!user_selected_inverter_deye_workaround) {
+    return -1;
+  }
+  // The discharge check is applied last, so 0% wins when both limits are 0 A
+  int override_soc = -1;
+  if (datalayer.aggregate.max_charge_current_dA == 0) {
+    override_soc = 10000;
+  }
+  if (datalayer.aggregate.max_discharge_current_dA == 0) {
+    override_soc = 0;
+  }
+  return override_soc;
+}
+
 void BydCanInverter::
     update_values() {  //This function maps all the values fetched from battery CAN to the correct CAN messages
 
@@ -50,22 +65,14 @@ void BydCanInverter::
   BYD_110.data.u8[6] = (datalayer.aggregate.max_charge_current_dA >> 8);
   BYD_110.data.u8[7] = (datalayer.aggregate.max_charge_current_dA & 0x00FF);
 
-  //SOC (100.00%)
-  BYD_150.data.u8[0] = (datalayer.aggregate.reported_soc >> 8);
-  BYD_150.data.u8[1] = (datalayer.aggregate.reported_soc & 0x00FF);
-  if (user_selected_inverter_deye_workaround) {
-    // Fix for avoiding offgrid Deye inverters to underdischarge batteries
-    if (datalayer.aggregate.max_charge_current_dA == 0) {
-      //Force to 100.00% incase battery no longer wants to charge
-      BYD_150.data.u8[0] = (10000 >> 8);
-      BYD_150.data.u8[1] = (10000 & 0x00FF);
-    }
-    if (datalayer.aggregate.max_discharge_current_dA == 0) {
-      //Force to 0% incase battery no longer wants to discharge
-      BYD_150.data.u8[0] = 0;
-      BYD_150.data.u8[1] = 0;
-    }
-  }
+  //SOC (100.00%). With the Deye/Sunsynk workaround, soc_override_pptt() forces 100% when the
+  //battery no longer wants to charge and 0% when it no longer wants to discharge, to keep
+  //offgrid Deye inverters from underdischarging batteries.
+  const int override_soc = soc_override_pptt();
+  const uint16_t soc_to_send =
+      override_soc >= 0 ? static_cast<uint16_t>(override_soc) : datalayer.aggregate.reported_soc;
+  BYD_150.data.u8[0] = (soc_to_send >> 8);
+  BYD_150.data.u8[1] = (soc_to_send & 0x00FF);
   //StateOfHealth (100.00%)
   BYD_150.data.u8[2] = (datalayer.aggregate.soh_pptt >> 8);
   BYD_150.data.u8[3] = (datalayer.aggregate.soh_pptt & 0x00FF);

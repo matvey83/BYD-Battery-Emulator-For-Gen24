@@ -19,7 +19,6 @@
 #include "../../datalayer/datalayer.h"
 #include "../../datalayer/datalayer_extended.h"
 #include "../../devboard/safety/safety.h"
-#include "../../inverter/BYD-CAN-deye-soc.h"
 #include "../../inverter/INVERTERS.h"
 #include "../../lib/bblanchon-ArduinoJson/ArduinoJson.h"
 #include "../../shunt/QNHCK2-16.h"
@@ -1719,17 +1718,13 @@ static void render_battery_card(String& content, const String& style, const Batt
     content += "</span></div>";
   }
 
-  /* BYD-CAN with the Deye/Sunsynk workaround sends 100% or 0% SOC instead of the reported SOC
-     while a current limit is 0 A. Say so on the system card, which shows the reported SOC. */
+  /* An inverter protocol may send a different SOC than the reported one (BYD-CAN with the
+     Deye/Sunsynk workaround sends 100% or 0% while a current limit is 0 A). Say so on the
+     system card, which shows the reported SOC. */
   String inverter_soc;
-  if (system_card) {
-    const int override_soc = byd_can_deye_soc_override(
-        inverter != nullptr && user_selected_inverter_protocol == InverterProtocolType::BydCan,
-        user_selected_inverter_deye_workaround, datalayer.aggregate.max_charge_current_dA,
-        datalayer.aggregate.max_discharge_current_dA);
-    if (override_soc >= 0) {
-      inverter_soc = " (inverter: " + String(override_soc / 100) + "&percnt;)";
-    }
+  const int override_soc = (system_card && inverter != nullptr) ? inverter->soc_override_pptt() : -1;
+  if (override_soc >= 0) {
+    inverter_soc = " (inverter: " + String(override_soc / 100) + "&percnt;)";
   }
 
   if (scaled) {

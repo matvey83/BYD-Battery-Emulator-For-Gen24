@@ -12,6 +12,7 @@ class BydCanInverter : public CanInverterProtocol {
   void map_can_frame_to_variable(CAN_frame rx_frame);
   void update_values();
   bool provides_shunt() { return true; }
+  int soc_override_pptt() const override;
   void enable_shunt();
   static constexpr const char* Name = "BYD HVS/HVM over CAN";
 
