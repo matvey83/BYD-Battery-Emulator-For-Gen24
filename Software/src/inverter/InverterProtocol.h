@@ -74,6 +74,10 @@ class InverterProtocol {
 
   // Some inverters are slow to boot; suppress the CAN-missing fault during a startup grace window.
   virtual bool needs_can_startup_grace() { return false; }
+
+  // The SOC (in 0.01%) this protocol sends to the inverter instead of the reported SOC, or -1
+  // when no override applies.
+  virtual int soc_override_pptt() const { return -1; }
 };
 
 extern InverterProtocol* inverter;

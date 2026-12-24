@@ -1718,11 +1718,20 @@ static void render_battery_card(String& content, const String& style, const Batt
     content += "</span></div>";
   }
 
+  /* An inverter protocol may send a different SOC than the reported one (BYD-CAN with the
+     Deye/Sunsynk workaround sends 100% or 0% while a current limit is 0 A). Say so on the
+     system card, which shows the reported SOC. */
+  String inverter_soc;
+  const int override_soc = (system_card && inverter != nullptr) ? inverter->soc_override_pptt() : -1;
+  if (override_soc >= 0) {
+    inverter_soc = " (inverter: " + String(override_soc / 100) + "&percnt;)";
+  }
+
   if (scaled) {
     content += "<h4 style='color: white;'>Scaled SOC: " + String(v.reported_soc / 100.0f, 2) +
-               "&percnt; (real: " + String(v.real_soc / 100.0f, 2) + "&percnt;)</h4>";
+               "&percnt; (real: " + String(v.real_soc / 100.0f, 2) + "&percnt;)" + inverter_soc + "</h4>";
   } else {
-    content += "<h4 style='color: white;'>SOC: " + String(v.real_soc / 100.0f, 2) + "&percnt;</h4>";
+    content += "<h4 style='color: white;'>SOC: " + String(v.real_soc / 100.0f, 2) + "&percnt;" + inverter_soc + "</h4>";
   }
 
   // Unknown until the integration has decoded a state of health, rather than the soh_pptt default
