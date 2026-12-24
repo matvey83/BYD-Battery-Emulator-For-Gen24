@@ -8,8 +8,11 @@
 /* How long each pack has been at rest or not, for the label on the cell monitor page.
 
    A pack enters rest when its own current drops under 1 A either way (|current_dA| < 10) and leaves
-   rest only at 2 A or more (|current_dA| >= 20), so brief 1 s noise blips around +/-1.0 A do not
-   reset the timer. This holds whatever put the pack there: 0x221 mode changes play no part. Each
+   rest only at 2 A or more (|current_dA| >= 20). Hysteresis is needed even when no charge or
+   discharge is commanded because an idle pack with contactors closed still sees occasional brief
+   1 s dips up to about -1.0 A (for example from inverter/HV-bus standby transients, PCS/LV load
+   changes, or current-sense noise; the exact source is not confirmed), which would otherwise reset
+   the timer. This holds whatever put the pack there: 0x221 mode changes play no part. Each
    pack (datalayer.battery, .battery2, .battery3) keeps its own timer, updated once a second from
    the shared 1 s loop right after the drivers' update_values().
 
@@ -39,7 +42,7 @@ struct RestTimer {
 
 inline RestTimer rest_timers[3];
 
-// Enter rest under 1 A, leave rest at 2 A or more (hysteresis against brief noise blips at +/-1.0 A).
+// Enter rest under 1 A, leave rest at 2 A or more (avoids resets from brief idle dips near +/-1 A).
 constexpr int16_t REST_TIMER_ENTER_LIMIT_DA = 10;  // |current_dA| < 10: strictly under 1.0 A
 constexpr int16_t REST_TIMER_EXIT_LIMIT_DA = 20;   // |current_dA| >= 20: 2.0 A or more
 
