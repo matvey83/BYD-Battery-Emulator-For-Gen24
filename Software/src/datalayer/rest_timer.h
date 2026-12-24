@@ -7,10 +7,11 @@
 
 /* How long each pack has been at rest or not, for the label on the cell monitor page.
 
-   A pack is at rest while its own current stays under 1 A either way (|current_dA| < 10), whatever
-   put it there: 0x221 mode changes play no part. Each pack (datalayer.battery, .battery2,
-   .battery3) keeps its own timer, updated once a second from the shared 1 s loop right after the
-   drivers' update_values().
+   A pack enters rest when its own current drops under 1 A either way (|current_dA| < 10) and leaves
+   rest only at 2 A or more (|current_dA| >= 20), so brief 1 s noise blips around +/-1.0 A do not
+   reset the timer. This holds whatever put the pack there: 0x221 mode changes play no part. Each
+   pack (datalayer.battery, .battery2, .battery3) keeps its own timer, updated once a second from
+   the shared 1 s loop right after the drivers' update_values().
 
    Nothing counts until the BMS has been seen: CAN_battery_still_alive starts at CAN_STILL_ALIVE - 1
    and only reaches CAN_STILL_ALIVE once a driver refreshes it, the same test the safety code uses to
@@ -38,9 +39,15 @@ struct RestTimer {
 
 inline RestTimer rest_timers[3];
 
-// Under 1 A either way. Compared as is, so INT16_MIN counts as not at rest.
-inline bool rest_timer_current_is_rest(int16_t current_dA) {
-  return current_dA > -10 && current_dA < 10;
+// Enter rest under 1 A, leave rest at 2 A or more (hysteresis against brief noise blips at +/-1.0 A).
+constexpr int16_t REST_TIMER_ENTER_LIMIT_DA = 10;  // |current_dA| < 10: strictly under 1.0 A
+constexpr int16_t REST_TIMER_EXIT_LIMIT_DA = 20;   // |current_dA| >= 20: 2.0 A or more
+
+// A resting pack stays at rest until |current_dA| reaches 20; otherwise |current_dA| must be under 10.
+// Compared as is, so INT16_MIN counts as not at rest.
+inline bool rest_timer_current_is_rest(int16_t current_dA, bool currently_at_rest = false) {
+  const int16_t limit_dA = currently_at_rest ? REST_TIMER_EXIT_LIMIT_DA : REST_TIMER_ENTER_LIMIT_DA;
+  return current_dA > -limit_dA && current_dA < limit_dA;
 }
 
 /* The label's state and whole minutes, packed into one word: state in the low 3 bits, minutes
@@ -90,7 +97,7 @@ inline void rest_timer_update(RestTimer& timer, DATALAYER_BATTERY_TYPE& pack, ui
     const uint64_t total_ms = (uint64_t)timer.remainder_ms + delta_ms;  // A gap near 49.7 days plus the remainder
     timer.elapsed_s += (uint32_t)(total_ms / 1000u);
     timer.remainder_ms = (uint16_t)(total_ms % 1000u);
-    const bool at_rest = rest_timer_current_is_rest(pack.status.current_dA);
+    const bool at_rest = rest_timer_current_is_rest(pack.status.current_dA, timer.at_rest);
     if (at_rest != timer.at_rest) {
       timer.at_rest = at_rest;
       timer.was_active = timer.was_active || !at_rest;

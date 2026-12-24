@@ -132,7 +132,10 @@ TEST(RestTimer, ActiveThenRestThenActive) {
   pack.status.current_dA = 0;
   run_seconds(timer, pack, now, 1);
   EXPECT_EQ(label(pack), "At rest: < 1 min");
-  pack.status.current_dA = 10;
+  pack.status.current_dA = 10;  // 1.0 A is inside the hysteresis band, so the pack stays at rest
+  run_seconds(timer, pack, now, 1);
+  EXPECT_EQ(label(pack), "At rest: < 1 min");
+  pack.status.current_dA = 20;  // 2.0 A leaves rest
   run_seconds(timer, pack, now, 1);
   EXPECT_EQ(label(pack), "Not at rest: < 1 min since last rest");
 }
@@ -159,6 +162,90 @@ TEST(RestTimer, OneAmpBoundary) {
   pack.status.current_dA = -10;
   run_seconds(timer, pack, now, 60);
   EXPECT_EQ(label(pack), "Not at rest: 1 min since last rest");
+}
+
+TEST(RestTimer, HysteresisBand) {
+  // First reading, or not resting: rest only strictly under 1.0 A.
+  for (int16_t current : {(int16_t)-9, (int16_t)0, (int16_t)9}) {
+    EXPECT_TRUE(rest_timer_current_is_rest(current)) << current;
+    EXPECT_TRUE(rest_timer_current_is_rest(current, false)) << current;
+  }
+  for (int16_t current : {(int16_t)-19, (int16_t)-10, (int16_t)10, (int16_t)19, (int16_t)-20, (int16_t)20,
+                          (int16_t)INT16_MIN, (int16_t)INT16_MAX}) {
+    EXPECT_FALSE(rest_timer_current_is_rest(current, false)) << current;
+  }
+  for (int16_t current : {(int16_t)-10, (int16_t)10, (int16_t)INT16_MIN, (int16_t)INT16_MAX}) {
+    RestTimer timer;
+    DATALAYER_BATTERY_TYPE pack = unseen_pack();
+    start(timer, pack, current, 1000);
+    EXPECT_EQ(label(pack), "Not at rest (since boot)") << current;
+  }
+
+  // Already resting: stays at rest until 2.0 A or more.
+  for (int16_t current : {(int16_t)-19, (int16_t)-10, (int16_t)0, (int16_t)10, (int16_t)19}) {
+    EXPECT_TRUE(rest_timer_current_is_rest(current, true)) << current;
+  }
+  for (int16_t current : {(int16_t)-20, (int16_t)20, (int16_t)INT16_MIN, (int16_t)INT16_MAX}) {
+    EXPECT_FALSE(rest_timer_current_is_rest(current, true)) << current;
+  }
+  for (int16_t current : {(int16_t)-19, (int16_t)-10, (int16_t)10, (int16_t)19}) {
+    RestTimer timer;
+    DATALAYER_BATTERY_TYPE pack = unseen_pack();
+    uint32_t now = 1000;
+    start(timer, pack, 0, now);
+    run_seconds(timer, pack, now, 5 * 60);
+    pack.status.current_dA = current;
+    run_seconds(timer, pack, now, 1);
+    EXPECT_EQ(label(pack), "At rest: 5 min (since boot)") << current;
+  }
+  for (int16_t current : {(int16_t)-20, (int16_t)20, (int16_t)INT16_MIN, (int16_t)INT16_MAX}) {
+    RestTimer timer;
+    DATALAYER_BATTERY_TYPE pack = unseen_pack();
+    uint32_t now = 1000;
+    start(timer, pack, 0, now);
+    run_seconds(timer, pack, now, 5 * 60);
+    pack.status.current_dA = current;
+    run_seconds(timer, pack, now, 1);
+    EXPECT_EQ(label(pack), "Not at rest: < 1 min since last rest") << current;
+  }
+
+  // Back to rest from active: 1.0 A stays active, under 1.0 A enters rest.
+  for (int16_t current : {(int16_t)-10, (int16_t)10}) {
+    RestTimer timer;
+    DATALAYER_BATTERY_TYPE pack = unseen_pack();
+    uint32_t now = 1000;
+    start(timer, pack, 50, now);
+    run_seconds(timer, pack, now, 5 * 60);
+    pack.status.current_dA = current;
+    run_seconds(timer, pack, now, 1);
+    EXPECT_EQ(label(pack), "Not at rest (since boot)") << current;
+  }
+  for (int16_t current : {(int16_t)-9, (int16_t)9}) {
+    RestTimer timer;
+    DATALAYER_BATTERY_TYPE pack = unseen_pack();
+    uint32_t now = 1000;
+    start(timer, pack, 50, now);
+    run_seconds(timer, pack, now, 5 * 60);
+    pack.status.current_dA = current;
+    run_seconds(timer, pack, now, 1);
+    EXPECT_EQ(label(pack), "At rest: < 1 min") << current;
+  }
+}
+
+TEST(RestTimer, OneSecondOneAmpBlipKeepsTheRestTimer) {
+  // A single 1 s reading of -1.0 A during a long rest does not reset the timer.
+  RestTimer timer;
+  DATALAYER_BATTERY_TYPE pack = unseen_pack();
+  uint32_t now = 1000;
+  start(timer, pack, 0, now);
+  run_seconds(timer, pack, now, 2 * 3600);
+  EXPECT_EQ(label(pack), "At rest: 2 h 0 min (since boot)");
+  pack.status.current_dA = -10;
+  run_seconds(timer, pack, now, 1);
+  EXPECT_EQ(label(pack), "At rest: 2 h 0 min (since boot)");
+  pack.status.current_dA = 0;
+  run_seconds(timer, pack, now, 600);
+  EXPECT_EQ(label(pack), "At rest: 2 h 10 min (since boot)");
 }
 
 TEST(RestTimer, SurvivesMillisWrap) {
