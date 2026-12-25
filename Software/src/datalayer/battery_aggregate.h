@@ -140,6 +140,59 @@ static inline int32_t soc_window_top() {
 }
 
 /**
+ * @brief Charge power left by the SOC taper, in W, never above charge_W.
+ *
+ * The normal taper is linear on real SOC: full power at (100.00% - band), 0 W at 100.00% real.
+ * When SOC scaling caps the window top below 100% real, a second taper runs over the last 2.00%
+ * of real SOC before that top and reaches 0 W at the top, and the lower of the two results is
+ * used. The optional float charge power holds floor_W through the tail, but never past the top.
+ * Call only while the taper is enabled and band is non-zero.
+ *
+ * @param[in] charge_W The charge allowance entering the taper
+ * @param[in] real_soc Real SOC in pptt
+ * @param[in] band     Normal taper band in pptt
+ * @param[in] floor_W  Float charge power in W, 0 = disabled
+ */
+static inline uint32_t soc_tapered_charge_power_W(uint32_t charge_W, uint16_t real_soc, uint16_t band,
+                                                  uint16_t floor_W) {
+  if (real_soc > 10000) {
+    real_soc = 10000;
+  }
+  if (band > 10000) {
+    band = 10000;
+  }
+  uint32_t tapered_W = charge_W;
+  if (real_soc >= 10000 - band) {
+    tapered_W = (uint32_t)(((uint64_t)charge_W * (uint32_t)(10000 - real_soc)) / band);
+  }
+
+  const int32_t top = soc_window_top();
+  const bool window_taper = datalayer.battery_settings.soc_scaling_active && top < 10000;
+  bool at_top = false;
+  if (window_taper) {
+    const int32_t window_band = (top < 200) ? top : 200;  // top is at least 50.00%, so never 0
+    if ((int32_t)real_soc >= top) {
+      tapered_W = 0;
+      at_top = true;
+    } else if ((int32_t)real_soc > top - window_band) {
+      const uint32_t window_W =
+          (uint32_t)(((uint64_t)charge_W * (uint32_t)(top - (int32_t)real_soc)) / (uint32_t)window_band);
+      if (window_W < tapered_W) {
+        tapered_W = window_W;
+      }
+    }
+  }
+
+  /* Optional float charge power: hold a minimum through the tail, dropping to 0 W only at the
+     top. Only when the allowance entering the taper is non-zero, so it never overrides a zero
+     coming from the BMS itself or from the safety layer. */
+  if (charge_W > 0 && floor_W > 0 && real_soc < 10000 && !at_top && tapered_W < floor_W) {
+    tapered_W = floor_W;
+  }
+  return tapered_W;
+}
+
+/**
  * @brief Scale one pack's SOC and capacity into its own reported_ fields.
  *
  * Applies the system-wide SOC window (min_percentage / max_percentage) to the pack handed in,
