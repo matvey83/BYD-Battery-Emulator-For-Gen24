@@ -220,15 +220,18 @@ static void filter_charge_taper_soc(void) {
   if (!charge_taper_soc || charge_taper_band_pptt == 0) {
     return;  // Datalayer values pass through untouched
   }
-  uint16_t soc = datalayer.aggregate.reported_soc;  // Computed earlier this cycle in update_aggregate_values()
+  uint16_t soc = datalayer.aggregate.real_soc;  // Computed earlier this cycle in update_aggregate_values()
   if (soc > 10000) {
-    soc = 10000;  // Defensive: keep (10000 - soc) non-negative if a driver misreports with SOC scaling disabled
+    soc = 10000;  // Defensive: keep (10000 - soc) non-negative if a driver misreports
   }
   uint16_t band = charge_taper_band_pptt;
   if (band > 10000) {
     band = 10000;
   }
-  if (soc >= (10000 - band)) {
+  const int32_t top = soc_window_top();
+  const bool window_taper = datalayer.battery_settings.soc_scaling_active && top < 10000;
+  const bool in_window = window_taper && (int32_t)soc >= top - ((top < 200) ? top : 200);
+  if (soc >= (10000 - band) || in_window) {
     InstallationLimits limits = installation_limits();
     uint32_t charge_W = limits.charge_W;
 
@@ -245,21 +248,8 @@ static void filter_charge_taper_soc(void) {
       }
     }
 
-    uint32_t base_W = charge_W;  // Allowance entering the taper, after the user/remote cap
-    // 64 bit: with several packs this can be their combined limit
-    charge_W = (uint32_t)(((uint64_t)charge_W * (uint32_t)(10000 - soc)) / band);
-
-    /* Optional float charge power: hold a minimum charge power through the
-       tail of the band, dropping to 0W only at 100.00% scaled SOC. Keeps
-       inverters above their minimum stable charging power (avoids standby
-       cycling), provides a steady balancing trickle, and guarantees the
-       charge session terminates instead of asymptotically stalling below
-       full. Only applied when the allowance entering the taper is non-zero,
-       so it never overrides a zero coming from the BMS itself or from the
-       safety layer (cell overvoltage, battery full, pause states). */
-    if (base_W > 0 && charge_taper_floor_W > 0 && soc < 10000 && charge_W < charge_taper_floor_W) {
-      charge_W = charge_taper_floor_W;
-    }
+    // Normal taper on real SOC, plus the last 2% of real SOC before a scaled top below 100%
+    charge_W = soc_tapered_charge_power_W(charge_W, soc, band, charge_taper_floor_W);
 
     limits.charge_W = charge_W;
 
@@ -276,7 +266,7 @@ static void filter_charge_taper_soc(void) {
 
     if (!taper_engaged_logged) {
       logging.printf("Charge power tapering based on SOC engaged at %.1f (real) %.1f (scaled)\n",
-                     datalayer.aggregate.real_soc / 100.0f, soc / 100.0f);
+                     datalayer.aggregate.real_soc / 100.0f, datalayer.aggregate.reported_soc / 100.0f);
       taper_engaged_logged = true;
     }
   } else if (soc < (10000 - band - 50)) {  // 0.5% hysteresis before re-arming the log entry
