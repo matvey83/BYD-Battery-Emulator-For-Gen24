@@ -2532,15 +2532,15 @@ static String oled_views_css() {
         <h3>Tesla balancing</h3>
         <div style='display: grid; grid-template-columns: 1fr 1.5fr; gap: 10px; align-items: center;'>
 
-        <label for='T221FULL'>Balance pack when full: </label>
+        <label for='T221FULL'>Balance pack at rest: </label>
         <select name='T221FULL' id='T221FULL'>
             %T221FULL%
         </select>
 
         <div style='grid-column: 1 / -1; margin: 0 0 6px; color: darkgrey; font-size: 0.9em; line-height: 1.4;'>
-            Enters CONDITIONING (0 W charge limit) after 3 min at |current| &lt; 1 A once SOC hits 99% or max cell
-            reaches 3.55 V (LFP) / 4.15 V (NCA/NCM) or OV. Exits to DRIVE immediately at |current| &gt;= 2 A or after
-            30 min idle.
+            At any SOC, enters CONDITIONING after 3 min at |current| &lt; 1 A. Returns to DRIVE immediately at
+            |current| &gt;= 2 A (charge or discharge), or after 30 min of idle balancing. After the idle exit or a
+            manual DRIVE, it enters again only once |current| &gt;= 2 A has been seen.
         </div>
 
         </div>

@@ -2577,9 +2577,8 @@ for(var i=0;i<3;i+=2){var b=g('T221B'+i);if(i==c)b.classList.add('t221-sel');els
 if(c!=m){msg=c==3?'Shutdown: Going down':c==4?'Shutdown: Off':d&&c==1?'Shutdown':m<3?'Applying '+n[m]+'\u2026':''}
 st.textContent=msg;st.hidden=!msg;
 var cd=g('T221cd');if(cd){var r=+(t.getAttribute('data-r')||0),l=+(t.getAttribute('data-l')||0),c='';
-if(l==1&&r>0)c='Charged and at rest; entering CONDITIONING in '+r+(r==1?' second':' seconds')+'\u2026';
+if(l==1&&r>0)c='At rest; entering CONDITIONING in '+r+(r==1?' second':' seconds')+'\u2026';
 else if(l==2)c='Waiting for current under 1 A\u2026';
-else if(l==3)c='Waiting for 99% SOC\u2026';
 cd.textContent=c;cd.hidden=!c}
 var cg=g('T221chg');if(cg){cg.textContent=t.getAttribute('data-x')=='1'?'Charging disabled (0 A)':'';cg.hidden=!cg.textContent}
 g('T221hv').textContent=t.getAttribute('data-h');var bm=t.getAttribute('data-m');g('T221bms').textContent=bm=='Support'?'Support (Conditioning)':bm=='FEIM'?'FEIM (periodic isolation check)':bm;g('T221ct').textContent=t.getAttribute('data-k')}

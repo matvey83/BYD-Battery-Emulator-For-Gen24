@@ -146,12 +146,11 @@ class Battery {
   virtual uint8_t get_221_test_mode() { return 0; }
   // Mode currently commanded on 0x221: 0 Drive, 1 Accessory (shutdown sequence), 2 Conditioning, 3 Going down, 4 Off.
   virtual uint8_t get_221_commanded_mode() { return 0; }
-  // True while the 0x221 mode forces the charge limit to 0 W (Conditioning, or the shutdown Accessory step).
+  // True while the 0x221 mode forces the charge limit to 0 W (the shutdown Accessory step).
   virtual bool get_221_charge_blocked() { return false; }
   // Seconds until the automatic switch to Conditioning, 0 while its rest dwell timer is not running.
   virtual uint16_t get_221_auto_countdown_s() const { return 0; }
-  // Label next to the Conditioning button: 0 hidden, 1 dwell countdown, 2 waiting for current under 1 A,
-  // 3 waiting for 99 % SOC.
+  // Label next to the Conditioning button: 0 hidden, 1 dwell countdown, 2 waiting for current under 1 A.
   virtual uint8_t get_221_auto_label() const { return 0; }
   virtual uint8_t get_tesla_bms_hv_state() { return 0; }
   virtual uint8_t get_tesla_bms_state() { return 0; }
