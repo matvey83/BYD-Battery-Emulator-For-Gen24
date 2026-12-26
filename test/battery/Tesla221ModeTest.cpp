@@ -320,7 +320,7 @@ TEST_F(Tesla221ModeTest, ChargeLimitIsZeroDuringShutdownAccessoryWithDriveSelect
   EXPECT_EQ(datalayer.battery.status.max_charge_power_W, kChargeW);
 }
 
-// Auto full mode (setting T221FULL): once the pack tops out (100 % scaled or real SOC, top cell >= max - 100 mV,
+// Auto full mode (setting T221FULL): once the pack tops out (99 % scaled or real SOC, top cell >= max - 100 mV,
 // or per-pack OV event), switches 0x221 from Drive to Conditioning after 3 min with |current| < 1 A.
 // Exits to Drive on 30 min continuous BMS_balanceState == IDLE (setting done), immediately on |current| >= 2 A,
 // on >= 2 % real SOC drop from entry, or on fault, shutdown, forced balancing, or CAN loss.
@@ -521,6 +521,38 @@ TEST_F(Tesla221AutoFullTest, RealSoc100EntersWithTopCellBelowThreshold) {
   Run(9000, 0, 180, 10000);  // 90 % scaled, 100 % real
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   Step(9000, 0, 10000);
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+}
+
+// 99.00 % SOC latches topped_out: 99.00 % scaled (real below) and 99.00 % real (scaled below) both enter.
+TEST_F(Tesla221AutoFullTest, Soc99LatchesToppedOut) {
+  tesla_221_auto_mode = 2;
+  Run(9900, 0, 180, 9600);  // 99.00 % scaled, 96.00 % real
+  EXPECT_STREQ(pack_->get_221_auto_status_text(), "Waiting for rest");
+  Step(9900, 0, 9600);
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+}
+
+TEST_F(Tesla221AutoFullTest, RealSoc99LatchesToppedOut) {
+  tesla_221_auto_mode = 2;
+  Run(9000, 0, 180, 9900);  // 90.00 % scaled, 99.00 % real
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  Step(9000, 0, 9900);
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+}
+
+// 98.90 % SOC does not latch topped_out, and topped_out latched at 99.00 % survives down to 98.00 %.
+TEST_F(Tesla221AutoFullTest, Soc9890DoesNotLatchAndReleaseHysteresisHolds) {
+  tesla_221_auto_mode = 2;
+  Run(9890, 0, 240, 9890);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  EXPECT_STREQ(pack_->get_221_auto_status_text(), "Idle");
+
+  Step(9900, 0, 9900);  // latches topped_out
+  EXPECT_STREQ(pack_->get_221_auto_status_text(), "Waiting for rest");
+  Run(9800, 0, 179, 9800);  // 98.00 %: 1.00 % below entry, topped_out stays latched (t = 180 s)
+  EXPECT_STREQ(pack_->get_221_auto_status_text(), "Waiting for rest");
+  Step(9800, 0, 9800);
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
 }
 

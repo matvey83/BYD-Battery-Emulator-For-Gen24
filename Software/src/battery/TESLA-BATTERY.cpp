@@ -2809,7 +2809,11 @@ constexpr uint32_t AUTO_221_CHARGE_CLEAR_DWELL_MS = 30000;  // 30 s of >= 2 A ch
 constexpr int16_t AUTO_221_ENTRY_CURRENT_LIMIT_DA = 10;     // 1.0 A: entry needs |current| < 1.0 A
 constexpr int16_t AUTO_221_EXIT_CURRENT_LIMIT_DA = 20;      // 2.0 A: immediate exit on |current| >= 2.0 A
 constexpr int16_t AUTO_221_CHARGE_CLEAR_CURRENT_DA = 20;    // 2.0 A: sustained charge >= 2.0 A for 30 s
-constexpr uint16_t AUTO_221_FULL_SOC = 10000;               // 100.00 % SOC (scaled or real)
+// 99.00 % SOC (scaled or real), not 100.00 %: inverters without decimal SOC precision (e.g. Solis over BYD CAN)
+// round 99.5 % up to 100 % or stop charging at 99 %, leaving the pack at rest just short of 100.00 %, so balancing
+// would never start. Latching topped_out at 99.00 % still waits for rest current (< 1 A) and the 3 min dwell, so it
+// never interrupts active charging.
+constexpr uint16_t AUTO_221_FULL_SOC = 9900;
 constexpr uint16_t AUTO_221_SOC_DROP_EXIT = 200;            // 2.00 % real SOC drop from entry
 constexpr uint16_t AUTO_221_TOP_CELL_MARGIN_MV = 100;       // 100 mV below max_cell_voltage_mV (3550 LFP / 4150 NMC)
 constexpr uint16_t AUTO_221_TOP_CELL_RELEASE_HYST_MV = 50;  // manual Drive hold release hysteresis

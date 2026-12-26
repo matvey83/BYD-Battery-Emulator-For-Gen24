@@ -2538,7 +2538,7 @@ static String oled_views_css() {
         </select>
 
         <div style='grid-column: 1 / -1; margin: 0 0 6px; color: darkgrey; font-size: 0.9em; line-height: 1.4;'>
-            Enters CONDITIONING (0 W charge limit) after 3 min at |current| &lt; 1 A once SOC hits 100% or max cell
+            Enters CONDITIONING (0 W charge limit) after 3 min at |current| &lt; 1 A once SOC hits 99% or max cell
             reaches 3.55 V (LFP) / 4.15 V (NCA/NCM) or OV. Exits to DRIVE immediately at |current| &gt;= 2 A or after
             30 min idle.
         </div>
