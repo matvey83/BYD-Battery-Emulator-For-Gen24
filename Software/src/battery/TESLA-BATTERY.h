@@ -79,6 +79,10 @@ class TeslaBattery : public UdsCanBattery {
   uint8_t get_221_commanded_mode() override;
   bool get_221_charge_blocked() override;
   const char* get_221_auto_status_text() const { return getTesla221AutoStatusText(datalayer_tesla->auto_221_status); }
+  uint16_t get_221_auto_countdown_s() const override;
+  uint8_t get_221_auto_label() const override;
+  void publish_221_auto_label();
+  friend struct Auto221CountdownPublish;
   uint8_t get_tesla_bms_hv_state() override { return BMS_hvState; }
   uint8_t get_tesla_bms_state() override { return BMS_state; }
   uint8_t get_tesla_bms_contactor_state() override { return BMS_contactorState; }
@@ -299,6 +303,9 @@ class TeslaBattery : public UdsCanBattery {
   uint16_t auto_221_entry_real_soc = 0;  // real SOC (0.01 %) at latch/entry; a 2 % drop exits/clears
   bool auto_221_full_timing = false;     // 3 min rest dwell while topped out and |current| < 1 A
   uint32_t auto_221_full_since_ms = 0;
+  // Copy of the dwell start for the web task, and the label state next to the Conditioning button.
+  std::atomic<uint8_t> auto_221_label{0};
+  std::atomic<uint32_t> auto_221_countdown_since_ms{0};
   bool auto_221_idle_exit_timing = false;  // 30 min continuous BMS_balanceState == IDLE while auto-active
   uint32_t auto_221_idle_exit_since_ms = 0;
   bool auto_221_charge_clear_timing = false;  // 30 s continuous >= 2 A charge to clear done & topped_out
