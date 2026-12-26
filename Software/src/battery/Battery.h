@@ -136,6 +136,25 @@ class Battery {
   virtual bool supports_balancing_request() { return false; }
   virtual bool supports_isolation_test() { return false; }
 
+  // Tesla Model 3/Y 0x221 (VCFRONT_LVPowerState) mode test: live-switch the commanded mode between
+  // Drive and Conditioning while the contactors are allowed to close. Unsupported elsewhere.
+  virtual bool supports_221_mode_test() { return false; }
+  // mode: 0 Drive, 2 Conditioning. Returns false if unsupported or invalid.
+  virtual bool set_221_test_mode(uint8_t mode) { return false; }
+  virtual uint8_t get_221_test_mode() { return 0; }
+  // Mode currently commanded on 0x221: 0 Drive, 1 Accessory (shutdown sequence), 2 Conditioning, 3 Going down, 4 Off.
+  virtual uint8_t get_221_commanded_mode() { return 0; }
+  // True while the 0x221 mode forces the charge limit to 0 W (Conditioning, or the shutdown Accessory step).
+  virtual bool get_221_charge_blocked() { return false; }
+  // Seconds until the automatic switch to Conditioning, 0 while its rest dwell timer is not running.
+  virtual uint16_t get_221_auto_countdown_s() const { return 0; }
+  // Label next to the Conditioning button: 0 hidden, 1 dwell countdown, 2 waiting for current under 1 A,
+  // 3 waiting for 99 % SOC.
+  virtual uint8_t get_221_auto_label() const { return 0; }
+  virtual uint8_t get_tesla_bms_hv_state() { return 0; }
+  virtual uint8_t get_tesla_bms_state() { return 0; }
+  virtual uint8_t get_tesla_bms_contactor_state() { return 0; }
+
   virtual void request_isolation_test() {}
   virtual void clear_isolation() {}
   virtual void calibrate_SOC() {}

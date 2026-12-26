@@ -2,6 +2,7 @@
 #include <esp_phy_init.h>  // esp_phy_erase_cal_data_in_nvs()
 #include "../../battery/BATTERIES.h"
 #include "../../battery/Battery.h"
+#include "../../battery/TESLA-BATTERY.h"
 #ifndef SMALL_FLASH_DEVICE  // Chargers are left out of the small flash devices
 #include "../../charger/CanCharger.h"
 #endif  // SMALL_FLASH_DEVICE
@@ -163,6 +164,12 @@ void init_stored_settings() {
   user_selected_inverter_foxess_modules = settings.getUInt("FOXESSMODULES", 0);
   user_selected_inverter_contactor_mode = (inverter_contactor_mode_enum)settings.getUInt("INVICNT", 0);
   user_selected_inverter_deye_workaround = settings.getBool("DEYEBYD", false);
+  // Tesla Model 3/Y auto full mode: 0 off, 2 switch to Conditioning. Anything else boots as off.
+  tesla_221_auto_mode = normalize_tesla_221_auto_mode(settings.getUInt("T221FULL", 0));
+  // Tesla Model 3/Y 0x221 mode test: last manually selected mode, 0 Drive, 2 Conditioning. A legacy 1 (Accessory)
+  // and anything else boot as Drive. Loaded before setup_battery() constructs the Tesla packs.
+  const uint32_t tesla_221_manual = settings.getUInt("T221MODE", 0);
+  set_tesla_221_manual_mode(tesla_221_manual == 2 ? 2 : 0, false);
   user_selected_inverter_offgrid = settings.getBool("INVOFFGRID", false);
   user_selected_inverter_long_CAN_timeout = settings.getBool("SLOWCANINV", false);
   user_selected_LEAF_interlock_mandatory = settings.getBool("INTERLOCKREQ", false);

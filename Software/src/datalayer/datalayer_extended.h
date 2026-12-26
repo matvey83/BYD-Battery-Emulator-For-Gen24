@@ -553,6 +553,8 @@ struct DATALAYER_INFO_TESLA {
   /** Balancing state, 0x372 mux 3: 0 idle, 1 balancing, 12 voltage sense harness test. Not sent by every firmware */
   uint8_t BMS_balanceState;
   bool BMS_balanceState_seen;
+  /** Auto-conditioning (0x221 T221FULL) status: 0 Idle, 1 Waiting for rest, 2 Conditioning, 3 Done */
+  uint8_t auto_221_status;
   /** 0x3B2 mux 35: seconds in this balancing cycle, mux 39: lifetime seconds of balancing. Both sent every 30 s */
   uint16_t BMS_balanceTimeThisCycle_s;
   bool BMS_balanceTimeThisCycle_seen;
