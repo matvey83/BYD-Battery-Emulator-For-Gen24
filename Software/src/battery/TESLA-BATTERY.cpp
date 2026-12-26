@@ -2863,10 +2863,56 @@ uint8_t TeslaBattery::initial_221_test_mode() {
   }
 }
 
+// Label states next to the Conditioning button (get_221_auto_label()).
+enum : uint8_t {
+  AUTO_221_LABEL_HIDDEN = 0,
+  AUTO_221_LABEL_COUNTDOWN = 1,
+  AUTO_221_LABEL_WAIT_CURRENT = 2,
+  AUTO_221_LABEL_WAIT_SOC = 3,
+};
+
+// Publishes the label state for the web task when this update returns, whichever path it takes.
+struct Auto221CountdownPublish {
+  TeslaBattery& pack;
+  ~Auto221CountdownPublish() { pack.publish_221_auto_label(); }
+};
+
+void TeslaBattery::publish_221_auto_label() {
+  auto_221_countdown_since_ms.store(auto_221_full_since_ms, std::memory_order_relaxed);
+  uint8_t label = AUTO_221_LABEL_HIDDEN;
+  const bool shutdown = datalayer.system.info.equipment_stop_active || datalayer.system.status.system_status == FAULT ||
+                        !datalayer.system.status.inverter_allows_contactor_closing;
+  if (auto_221_full_timing) {
+    label = AUTO_221_LABEL_COUNTDOWN;
+  } else if (tesla_221_auto_mode != 0 && !auto_221_active && !auto_221_done && !manual_drive_override && !shutdown &&
+             !datalayer.battery_settings.user_requests_balancing &&
+             datalayer_battery->status.CAN_battery_still_alive != 0 &&
+             test_221_mode.load(std::memory_order_relaxed) == CAR_DRIVE) {
+    // Topped out but |current| >= 1 A keeps the dwell from starting; not topped out yet waits for 99 % SOC.
+    label = auto_221_topped_out ? AUTO_221_LABEL_WAIT_CURRENT : AUTO_221_LABEL_WAIT_SOC;
+  }
+  auto_221_label.store(label, std::memory_order_release);
+}
+
+uint8_t TeslaBattery::get_221_auto_label() const {
+  return auto_221_label.load(std::memory_order_acquire);
+}
+
+uint16_t TeslaBattery::get_221_auto_countdown_s() const {
+  if (auto_221_label.load(std::memory_order_acquire) != AUTO_221_LABEL_COUNTDOWN) {
+    return 0;
+  }
+  const uint32_t elapsed = millis() - auto_221_countdown_since_ms.load(std::memory_order_relaxed);
+  const uint32_t rem_ms = elapsed < AUTO_221_FULL_DWELL_MS ? AUTO_221_FULL_DWELL_MS - elapsed : 0;
+  // Stays at 1 s until the next update enters Conditioning, so the label never reads 0 s.
+  return rem_ms == 0 ? 1 : (uint16_t)((rem_ms + 999) / 1000);
+}
+
 void TeslaBattery::update_221_auto_mode() {
   if (!supports_221_mode_test()) {
     return;
   }
+  Auto221CountdownPublish countdown_publish{*this};
 
   auto set_status = [&](uint8_t status) {
     datalayer_tesla->auto_221_status = status;

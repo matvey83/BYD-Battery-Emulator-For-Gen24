@@ -556,6 +556,110 @@ TEST_F(Tesla221AutoFullTest, Soc9890DoesNotLatchAndReleaseHysteresisHolds) {
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
 }
 
+// Countdown to automatic Conditioning: 0 unless the 3 min rest dwell timer is running.
+TEST_F(Tesla221AutoFullTest, CountdownZeroWhenIdleWaitingForRestOrConditioning) {
+  tesla_221_auto_mode = 2;
+  Step(5000, 0);  // idle, not full
+  EXPECT_EQ(pack_->get_221_auto_countdown_s(), 0);
+
+  Run(9900, 10, 5);  // topped out, but 1.0 A charge: waiting for rest, dwell not running
+  EXPECT_STREQ(pack_->get_221_auto_status_text(), "Waiting for rest");
+  EXPECT_EQ(pack_->get_221_auto_countdown_s(), 0);
+
+  Run(9900, 0, 181);  // dwell runs and Conditioning enters
+  ASSERT_EQ(pack_->get_221_test_mode(), 2);
+  EXPECT_EQ(pack_->get_221_auto_countdown_s(), 0);
+}
+
+TEST_F(Tesla221AutoFullTest, CountdownZeroWhenSettingOff) {
+  Run(9900, 0, 10);
+  EXPECT_EQ(pack_->get_221_auto_countdown_s(), 0);
+}
+
+// Countdown runs from 180 s while the dwell timer is active, follows millis() between updates, and
+// returns to 0 when current interrupts the dwell or Conditioning enters.
+TEST_F(Tesla221AutoFullTest, CountdownDecrementsWhileDwellRuns) {
+  tesla_221_auto_mode = 2;
+  Step(9900, 0);                                      // dwell starts at this update
+  EXPECT_EQ(pack_->get_221_auto_countdown_s(), 179);  // Step() advanced the clock by 1 s afterwards
+
+  Run(9900, 0, 106);
+  EXPECT_EQ(pack_->get_221_auto_countdown_s(), 73);
+  time_ms_ += 500;  // between 1 Hz updates: rounds up to whole seconds
+  set_millis64(time_ms_);
+  EXPECT_EQ(pack_->get_221_auto_countdown_s(), 73);
+  time_ms_ += 500;
+  set_millis64(time_ms_);
+  EXPECT_EQ(pack_->get_221_auto_countdown_s(), 72);
+
+  Step(9900, 10);  // 1.0 A charge interrupts the dwell
+  EXPECT_EQ(pack_->get_221_auto_countdown_s(), 0);
+
+  Step(9900, 0);  // dwell restarts
+  EXPECT_EQ(pack_->get_221_auto_countdown_s(), 179);
+  Run(9900, 0, 179);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  EXPECT_EQ(pack_->get_221_auto_countdown_s(), 1);
+  Step(9900, 0);  // 180 s after the restart: Conditioning enters
+  EXPECT_EQ(pack_->get_221_test_mode(), 2);
+  EXPECT_EQ(pack_->get_221_auto_countdown_s(), 0);
+}
+
+// Label next to the Conditioning button: waiting states while auto Conditioning is enabled and in Drive.
+TEST_F(Tesla221AutoFullTest, LabelShowsWaitingStatesAndCountdown) {
+  tesla_221_auto_mode = 2;
+  Step(5000, 0);                              // not full yet
+  EXPECT_EQ(pack_->get_221_auto_label(), 3);  // waiting for 99 % SOC
+
+  Run(9900, 10, 3);                           // topped out, 1.0 A charge
+  EXPECT_EQ(pack_->get_221_auto_label(), 2);  // waiting for current under 1 A
+  Run(9900, -15, 3);                          // 1.5 A discharge
+  EXPECT_EQ(pack_->get_221_auto_label(), 2);
+
+  Step(9900, 0);  // at rest: dwell countdown
+  EXPECT_EQ(pack_->get_221_auto_label(), 1);
+  EXPECT_EQ(pack_->get_221_auto_countdown_s(), 179);
+  Run(9900, 0, 180);
+  ASSERT_EQ(pack_->get_221_test_mode(), 2);  // Conditioning: hidden
+  EXPECT_EQ(pack_->get_221_auto_label(), 0);
+}
+
+TEST_F(Tesla221AutoFullTest, LabelHiddenWhenDisabledDoneOverriddenOrShutdown) {
+  Run(5000, 0, 3);  // setting off
+  EXPECT_EQ(pack_->get_221_auto_label(), 0);
+  Run(9900, 0, 3);
+  EXPECT_EQ(pack_->get_221_auto_label(), 0);
+
+  tesla_221_auto_mode = 2;
+  Step(5000, 0);
+  ASSERT_EQ(pack_->get_221_auto_label(), 3);
+  datalayer.system.status.system_status = FAULT;  // shutdown
+  Step(5000, 0);
+  EXPECT_EQ(pack_->get_221_auto_label(), 0);
+  datalayer.system.status.system_status = ACTIVE;
+  datalayer.battery_settings.user_requests_balancing = true;  // forced balancing
+  Step(5000, 0);
+  EXPECT_EQ(pack_->get_221_auto_label(), 0);
+  datalayer.battery_settings.user_requests_balancing = false;
+  Step(5000, 0);
+  EXPECT_EQ(pack_->get_221_auto_label(), 3);
+
+  ASSERT_TRUE(pack_->set_221_test_mode(2));  // manual Conditioning
+  Step(5000, 0);
+  EXPECT_EQ(pack_->get_221_auto_label(), 0);
+  ASSERT_TRUE(pack_->set_221_test_mode(0));
+  Step(5000, 0);
+  EXPECT_EQ(pack_->get_221_auto_label(), 3);
+}
+
+TEST_F(Tesla221AutoFullTest, LabelHiddenAfterManualDriveWhileFullAndWhenDone) {
+  EnterAuto();
+  ASSERT_TRUE(pack_->set_221_test_mode(0));  // user clicks Drive while full: manual override
+  Step(10000, 0);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+  EXPECT_EQ(pack_->get_221_auto_label(), 0);
+}
+
 // LFP: top cell >= 3550 mV latches topped_out below 100 % SOC; 3548 mV does not.
 TEST_F(Tesla221AutoFullTest, LfpTopCell3550mVEntersBelowFullRealSoc) {
   datalayer.battery.info.chemistry = battery_chemistry_enum::LFP;
