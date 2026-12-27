@@ -1046,4 +1046,40 @@ TEST_F(Tesla221ModeTest, IsolationTestEventLogsEachFeimStart) {
   reset_all_events();
 }
 
+// 0x212 byte 7: BMS_conditioningRequest is bit 56 (byte 7 bit 0), BMS_smStateRequest is bits 57-60.
+TEST_F(Tesla221ModeTest, DecodesSmStateRequestAndConditioningRequest) {
+  auto send = [&](uint8_t byte7, uint8_t bms_state) {
+    CAN_frame frame = {};
+    frame.ID = 0x212;
+    frame.DLC = 8;
+    frame.data.u8[4] = bms_state & 0x0F;
+    frame.data.u8[7] = byte7;
+    pack_->handle_incoming_can_frame(frame);
+  };
+  EXPECT_EQ(pack_->get_tesla_bms_sm_state_request(), 0);
+  EXPECT_FALSE(pack_->get_tesla_bms_conditioning_request());
+
+  send(0x00, 1);  // request STANDBY, conditioning No
+  EXPECT_EQ(pack_->get_tesla_bms_sm_state_request(), 0);
+  EXPECT_FALSE(pack_->get_tesla_bms_conditioning_request());
+  EXPECT_EQ(pack_->get_tesla_bms_state(), 1);
+
+  send(0x01, 1);  // conditioning Yes, request STANDBY
+  EXPECT_TRUE(pack_->get_tesla_bms_conditioning_request());
+  EXPECT_EQ(pack_->get_tesla_bms_sm_state_request(), 0);
+
+  send(uint8_t(4 << 1), 2);  // request FEIM, conditioning No
+  EXPECT_EQ(pack_->get_tesla_bms_sm_state_request(), 4);
+  EXPECT_FALSE(pack_->get_tesla_bms_conditioning_request());
+  EXPECT_EQ(pack_->get_tesla_bms_state(), 2);
+
+  send(uint8_t((2 << 1) | 1), 2);  // request SUPPORT, conditioning Yes
+  EXPECT_EQ(pack_->get_tesla_bms_sm_state_request(), 2);
+  EXPECT_TRUE(pack_->get_tesla_bms_conditioning_request());
+
+  send(uint8_t((1 << 1) | 0xE0), 2);  // bits 61-63 set: request DRIVE, conditioning No
+  EXPECT_EQ(pack_->get_tesla_bms_sm_state_request(), 1);
+  EXPECT_FALSE(pack_->get_tesla_bms_conditioning_request());
+}
+
 }  // namespace

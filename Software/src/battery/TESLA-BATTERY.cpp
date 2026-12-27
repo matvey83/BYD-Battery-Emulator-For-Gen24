@@ -764,6 +764,8 @@ void TeslaBattery::
   datalayer_tesla->BMS_isolationResistance = BMS_isolationResistance;
   datalayer_tesla->BMS_contactorState = BMS_contactorState;
   datalayer_tesla->BMS_state = BMS_state;
+  datalayer_tesla->BMS_smStateRequest = BMS_smStateRequest;
+  datalayer_tesla->BMS_conditioningRequest = BMS_conditioningRequest;
   datalayer_tesla->BMS_hvState = BMS_hvState;
   update_balancing();
   datalayer_tesla->BMS_uiChargeStatus = BMS_uiChargeStatus;
@@ -1447,6 +1449,9 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
       BMS_pcsPwmEnabled = ((rx_frame.data.u8[6] >> 5) & (0x01U));
       BMS_ecuLogUploadRequest = ((rx_frame.data.u8[6] >> 6) & (0x03U));
       BMS_minPackTemperature = (rx_frame.data.u8[7] & (0xFFU));  //56|8@1+ (0.5,-40) [0|0] "DegC
+      // Newer 0x212 layout (tal_2026.26.6.5): byte 7 is not a temperature there.
+      BMS_conditioningRequest = static_cast<bool>(extract_signal_value(rx_frame.data.u8, 56, 1));
+      BMS_smStateRequest = static_cast<uint8_t>(extract_signal_value(rx_frame.data.u8, 57, 4));
       break;
     case 0x224:  //548 PCS_dcdcStatus:
       datalayer_battery->status.CAN_battery_still_alive = CAN_STILL_ALIVE;
