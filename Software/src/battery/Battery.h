@@ -156,6 +156,8 @@ class Battery {
   virtual uint8_t get_tesla_bms_state() { return 0; }
   virtual uint8_t get_tesla_bms_sm_state_request() { return 0; }
   virtual bool get_tesla_bms_conditioning_request() { return false; }
+  // "None", "Running", or elapsed time since the last isolation test, without the "Last iso test:" prefix.
+  virtual String get_tesla_last_iso_test_label() const { return String("None"); }
   virtual uint8_t get_tesla_bms_contactor_state() { return 0; }
 
   virtual void request_isolation_test() {}

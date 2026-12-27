@@ -2002,18 +2002,18 @@ static bool render_live(CheckedHtml& content) {
       const bool t221_shutdown = datalayer.system.info.equipment_stop_active ||
                                  datalayer.system.status.system_status == FAULT ||
                                  !datalayer.system.status.inverter_allows_contactor_closing;
-      char t221_state[288];
+      char t221_state[320];
       snprintf(t221_state, sizeof(t221_state),
                "<i id='T221' hidden data-s='%u' data-c='%u' data-d='%d' data-x='%u' data-r='%u' data-l='%u' "
                "data-h='%s' data-m='%s' "
-               "data-k='%s' data-q='%s' data-n='%u'></i>",
+               "data-k='%s' data-q='%s' data-n='%u' data-i='%s'></i>",
                t221->get_221_test_mode(), t221->get_221_commanded_mode(), t221_shutdown ? 1 : 0,
                t221->get_221_charge_blocked() ? 1 : 0, t221->get_221_auto_countdown_s(), t221->get_221_auto_label(),
                tesla_ui_label(tesla_name(hv_states, 7, t221->get_tesla_bms_hv_state())).c_str(),
                tesla_ui_label(tesla_name(bms_states, 11, t221->get_tesla_bms_state())).c_str(),
                tesla_ui_label(tesla_name(contactor_states, 7, t221->get_tesla_bms_contactor_state())).c_str(),
                tesla_ui_label(tesla_name(bms_states, 11, t221->get_tesla_bms_sm_state_request())).c_str(),
-               t221->get_tesla_bms_conditioning_request() ? 1 : 0);
+               t221->get_tesla_bms_conditioning_request() ? 1 : 0, t221->get_tesla_last_iso_test_label().c_str());
       content += t221_state;
     }
 
@@ -2552,6 +2552,7 @@ static const char main_page_end[] =
 <h4 style="color:#aaa;font-weight:normal;font-size:.85em;margin-bottom:.2em">Commanding pack to set state to:</h4>
 <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px"><button id='T221B0' style="padding:8px 10px;margin:0;font-size:14px;white-space:nowrap" onclick="send('/tesla221Mode?value=0')">Drive</button><button id='T221B2' style="padding:8px 10px;margin:0;font-size:14px;white-space:nowrap" onclick="send('/tesla221Mode?value=2')">Accessory</button><span id='T221cd' hidden style="align-self:center;color:#F5CC00;font-size:.9em"></span></div>
 <h4 style="color:#aaa;font-weight:normal;font-size:.85em;margin:.3em 0 0">BMS req: <span id='T221sm'></span> &nbsp; Cond req: <span id='T221cr'></span></h4>
+<h4 style="color:#aaa;font-weight:normal;font-size:.85em;margin:.2em 0 0">Last iso test: <span id='T221iso'></span></h4>
 <h4 id='T221st' hidden style="color:#bbb;font-weight:normal;font-size:.9em"></h4>
 <h4 id='T221chg' hidden style="color:#F5CC00;font-weight:normal;font-size:.9em"></h4>
 <h4 style="color:#aaa;font-weight:normal;font-size:.85em;margin-bottom:0">Pack is reporting:</h4>
@@ -2584,7 +2585,7 @@ if(l==1&&r>0)c='At rest; entering ACCESSORY in '+r+(r==1?' second':' seconds')+'
 else if(l==2)c='Waiting for current under 1 A\u2026';
 cd.textContent=c;cd.hidden=!c}
 var cg=g('T221chg');if(cg){cg.textContent=t.getAttribute('data-x')=='1'?'Charging disabled (0 A)':'';cg.hidden=!cg.textContent}
-g('T221hv').textContent=t.getAttribute('data-h');var bm=t.getAttribute('data-m');g('T221bms').textContent=bm=='Support'?'Support (Conditioning)':bm=='FEIM'?'FEIM (periodic isolation check)':bm;g('T221ct').textContent=t.getAttribute('data-k');g('T221sm').textContent=t.getAttribute('data-q');g('T221cr').textContent=t.getAttribute('data-n')=='1'?'Yes':'No'}
+g('T221hv').textContent=t.getAttribute('data-h');var bm=t.getAttribute('data-m');g('T221bms').textContent=bm=='Support'?'Support (Conditioning)':bm=='FEIM'?'FEIM (periodic isolation check)':bm;g('T221ct').textContent=t.getAttribute('data-k');g('T221sm').textContent=t.getAttribute('data-q');g('T221cr').textContent=t.getAttribute('data-n')=='1'?'Yes':'No';g('T221iso').textContent=t.getAttribute('data-i')}
 function later(ms){clearTimeout(T);T=setTimeout(tick,ms)}
 function tick(){clearTimeout(T);if(document.hidden||X)return;if(Q){Q=2;return}
 if(!window.fetch)return location.reload();

@@ -1324,6 +1324,14 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
           clear_event(EVENT_BMS_ISOLATION_TEST, battery_index);
         }
         bms_isolation_test_active = isolation_test;
+        // Keep the end time current while FEIM runs and when it ends, so elapsed time counts from the end.
+        if (isolation_test) {
+          iso_test_seen.store(true, std::memory_order_relaxed);
+          iso_test_last_ms.store(millis64(), std::memory_order_relaxed);
+        } else if (iso_test_active.load(std::memory_order_relaxed)) {
+          iso_test_last_ms.store(millis64(), std::memory_order_relaxed);
+        }
+        iso_test_active.store(isolation_test, std::memory_order_release);
       }
       BMS_hvState = (rx_frame.data.u8[2] & (0x07U));
       //0 "DOWN" 1 "COMING_UP" 2 "GOING_DOWN" 3 "UP_FOR_DRIVE" 4 "UP_FOR_CHARGE" 5 "UP_FOR_DC_CHARGE" 6 "UP" ;
@@ -2358,6 +2366,23 @@ bool TeslaBattery::set_221_test_mode(uint8_t mode) {
 
 uint8_t TeslaBattery::get_221_test_mode() {
   return test_221_mode.load(std::memory_order_relaxed) == ACCESSORY ? 2 : 0;
+}
+
+String TeslaBattery::get_tesla_last_iso_test_label() const {
+  if (!iso_test_seen.load(std::memory_order_acquire)) {
+    return "None";
+  }
+  if (iso_test_active.load(std::memory_order_acquire)) {
+    return "Running";
+  }
+  const uint64_t elapsed_s = (millis64() - iso_test_last_ms.load(std::memory_order_relaxed)) / 1000;
+  if (elapsed_s < 60) {
+    return String((unsigned long)elapsed_s) + "s ago";
+  }
+  if (elapsed_s < 3600) {
+    return String((unsigned long)(elapsed_s / 60)) + "m ago";
+  }
+  return String((unsigned long)(elapsed_s / 3600)) + "h " + String((unsigned long)((elapsed_s % 3600) / 60)) + "m ago";
 }
 
 bool TeslaBattery::get_221_charge_blocked() {
