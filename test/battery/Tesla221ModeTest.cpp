@@ -8,7 +8,7 @@
 #include "../../Software/src/devboard/utils/events.h"
 
 // Host tests for the Tesla Model 3/Y 0x221 (VCFRONT_LVPowerState) mode test: the web UI can select
-// Drive or Conditioning while the contactors are allowed to close, and the shutdown
+// Drive or Accessory while the contactors are allowed to close, and the shutdown
 // sequence still overrides the selection.
 
 extern void clear_transmitted_frames();
@@ -50,7 +50,7 @@ class Tesla221ModeTest : public ::testing::Test {
     return frames;
   }
 
-  // vehiclePowerState sits in bits 5-6 of byte 0: 0 OFF, 1 CONDITIONING, 2 ACCESSORY, 3 DRIVE.
+  // vehiclePowerState sits in bits 5-6 of byte 0: 0 OFF, 1 ACCESSORY, 2 ACCESSORY, 3 DRIVE.
   static uint8_t PowerState(const CAN_frame& f) { return (f.data.u8[0] >> 5) & 0x03; }
   static uint8_t Mux(const CAN_frame& f) { return f.data.u8[0] & 0x01; }
 
@@ -91,11 +91,11 @@ TEST_F(Tesla221ModeTest, SwitchesTransmittedFramesOnNextUpdateValues) {
   pack_->update_values();
   ExpectAll(Transmit(200), 3);
 
-  ASSERT_TRUE(pack_->set_221_test_mode(2));  // Conditioning
+  ASSERT_TRUE(pack_->set_221_test_mode(2));  // Accessory
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
   pack_->update_values();
   EXPECT_EQ(pack_->get_221_commanded_mode(), 2);
-  ExpectAll(Transmit(200), 1);
+  ExpectAll(Transmit(200), 2);
 
   ASSERT_TRUE(pack_->set_221_test_mode(0));  // Drive
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
@@ -110,13 +110,13 @@ TEST_F(Tesla221ModeTest, SetModeAloneDoesNotWriteCommandedMode) {
 
   // Normally (contactors allowed): the setter stores the selection, but the commanded mode and the
   // transmitted frames only change on the next update_values().
-  ASSERT_TRUE(pack_->set_221_test_mode(2));  // Conditioning
+  ASSERT_TRUE(pack_->set_221_test_mode(2));  // Accessory
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
   EXPECT_EQ(pack_->get_221_commanded_mode(), 0);
   ExpectAll(Transmit(200), 3);
   pack_->update_values();
   EXPECT_EQ(pack_->get_221_commanded_mode(), 2);
-  ExpectAll(Transmit(200), 1);
+  ExpectAll(Transmit(200), 2);
 
   // During shutdown: the setter never touches the commanded mode, whatever the gate does between calls.
   datalayer.system.info.equipment_stop_active = true;
@@ -126,7 +126,7 @@ TEST_F(Tesla221ModeTest, SetModeAloneDoesNotWriteCommandedMode) {
   pack_->update_values();
   const uint8_t before = pack_->get_221_commanded_mode();
   ASSERT_TRUE(pack_->set_221_test_mode(0));  // Drive
-  ASSERT_TRUE(pack_->set_221_test_mode(2));  // Conditioning
+  ASSERT_TRUE(pack_->set_221_test_mode(2));  // Accessory
   EXPECT_EQ(pack_->get_221_commanded_mode(), before);
   ExpectAll(Transmit(200), before == 1 ? 2 : 0);
 
@@ -140,16 +140,13 @@ TEST_F(Tesla221ModeTest, SetModeAloneDoesNotWriteCommandedMode) {
 TEST_F(Tesla221ModeTest, SelectionIsPickedUpByUpdateValues) {
   ASSERT_TRUE(pack_->set_221_test_mode(2));
   pack_->update_values();
-  ExpectAll(Transmit(200), 1);
+  ExpectAll(Transmit(200), 2);
 }
 
-TEST_F(Tesla221ModeTest, ConditioningFrameKeepsDriveLvRailsAndValidChecksum) {
-  pack_->update_values();
-  std::vector<CAN_frame> drive = Transmit(200);
+TEST_F(Tesla221ModeTest, AccessoryFrameUsesAccessoryPayloadAndValidChecksum) {
   ASSERT_TRUE(pack_->set_221_test_mode(2));
   pack_->update_values();
   std::vector<CAN_frame> cond = Transmit(200);
-  ASSERT_GE(drive.size(), 2u);
   ASSERT_GE(cond.size(), 2u);
 
   bool seen[2] = {false, false};
@@ -158,21 +155,16 @@ TEST_F(Tesla221ModeTest, ConditioningFrameKeepsDriveLvRailsAndValidChecksum) {
   for (const CAN_frame& f : cond) {
     const uint8_t mux = Mux(f);
     seen[mux] = true;
-    EXPECT_EQ(f.data.u8[0], mux ? 0x21 : 0x20);
-    EXPECT_EQ(PowerState(f), 1);
-    // Same LV-rail bytes as the DRIVE frame of the same mux (bytes 1-5 and the high nibble of byte 6).
-    const CAN_frame* d = nullptr;
-    for (const CAN_frame& g : drive) {
-      if (Mux(g) == mux) {
-        d = &g;
-        break;
-      }
+    EXPECT_EQ(f.data.u8[0], mux ? 0x41 : 0x40);
+    EXPECT_EQ(PowerState(f), 2);  // VEHICLE_POWER_STATE_ACCESSORY
+    // Payload matches the existing shutdown ACCESSORY frames, apart from the counter and checksum.
+    const uint8_t mux0[] = {0x40, 0x55, 0x55, 0x05, 0x54, 0x51};
+    const uint8_t mux1[] = {0x41, 0x05, 0x55, 0x55, 0x01, 0x00};
+    const uint8_t* expect = mux ? mux1 : mux0;
+    for (int i = 0; i <= 5; i++) {
+      EXPECT_EQ(f.data.u8[i], expect[i]) << "byte " << i;
     }
-    ASSERT_NE(d, nullptr);
-    for (int i = 1; i <= 5; i++) {
-      EXPECT_EQ(f.data.u8[i], d->data.u8[i]) << "byte " << i;
-    }
-    EXPECT_EQ(f.data.u8[6] & 0x0F, d->data.u8[6] & 0x0F);
+    EXPECT_EQ(f.data.u8[6] & 0x0F, mux ? 0x04 : 0x05);
     EXPECT_TRUE(ChecksumValid(f));
     const uint8_t counter = f.data.u8[6] >> 4;  // counter in bits 52-55
     if (have_counter[mux]) {
@@ -199,10 +191,10 @@ TEST_F(Tesla221ModeTest, RejectsInvalidModeAndUnsupportedBatteries) {
   EXPECT_EQ(sx.get_221_commanded_mode(), 0);
 }
 
-TEST_F(Tesla221ModeTest, EquipmentStopOverridesConditioning) {
+TEST_F(Tesla221ModeTest, EquipmentStopOverridesAccessory) {
   ASSERT_TRUE(pack_->set_221_test_mode(2));
   pack_->update_values();
-  ExpectAll(Transmit(200), 1);
+  ExpectAll(Transmit(200), 2);
 
   datalayer.system.info.equipment_stop_active = true;
   // A mode change requested while stopped is stored but does not change what is sent.
@@ -210,36 +202,36 @@ TEST_F(Tesla221ModeTest, EquipmentStopOverridesConditioning) {
   ASSERT_TRUE(pack_->set_221_test_mode(2));
   // The three shutdown steps are chained ifs, so a step can hand over within the same update_values()
   // call. What matters: the shutdown sequence runs (ACCESSORY, then GOING_DOWN, then OFF), never the
-  // selected Conditioning.
+  // selected Accessory.
   std::vector<uint8_t> seq;
   for (int i = 0; i < 9; i++) {
     pack_->update_values();
     const uint8_t mode = pack_->get_221_commanded_mode();
-    EXPECT_NE(mode, 2) << "step " << i;  // never Conditioning while stopped
+    EXPECT_NE(mode, 2) << "step " << i;  // never Accessory while stopped
     if (seq.empty() || seq.back() != mode) {
       seq.push_back(mode);
     }
     std::vector<CAN_frame> frames = Transmit(100);
     ASSERT_GE(frames.size(), 2u);
     for (const CAN_frame& f : frames) {
-      EXPECT_NE(PowerState(f), 1) << "step " << i;
+      EXPECT_NE(PowerState(f), 3) << "step " << i;  // shutdown never sends DRIVE
       EXPECT_TRUE(ChecksumValid(f));
     }
   }
   EXPECT_EQ(seq, (std::vector<uint8_t>{1, 3, 4}));
   EXPECT_EQ(pack_->get_221_test_mode(), 2);  // selection kept
 
-  // Closing allowed again: the selected test mode (Conditioning) comes back.
+  // Closing allowed again: the selected test mode (Accessory) comes back.
   datalayer.system.info.equipment_stop_active = false;
   pack_->update_values();
   EXPECT_EQ(pack_->get_221_commanded_mode(), 2);
-  ExpectAll(Transmit(200), 1);
+  ExpectAll(Transmit(200), 2);
 }
 
-TEST_F(Tesla221ModeTest, FaultAndInverterBlockOverrideConditioning) {
+TEST_F(Tesla221ModeTest, FaultAndInverterBlockOverrideAccessory) {
   ASSERT_TRUE(pack_->set_221_test_mode(2));
   pack_->update_values();
-  ExpectAll(Transmit(200), 1);
+  ExpectAll(Transmit(200), 2);
 
   datalayer.system.status.system_status = FAULT;
   pack_->update_values();
@@ -250,7 +242,7 @@ TEST_F(Tesla221ModeTest, FaultAndInverterBlockOverrideConditioning) {
 
   ASSERT_TRUE(pack_->set_221_test_mode(2));
   pack_->update_values();
-  ExpectAll(Transmit(200), 1);
+  ExpectAll(Transmit(200), 2);
 
   datalayer.system.status.inverter_allows_contactor_closing = false;
   pack_->update_values();
@@ -262,8 +254,8 @@ TEST_F(Tesla221ModeTest, FaultAndInverterBlockOverrideConditioning) {
 }
 
 }  // namespace
-// Conditioning (manual or automatic) no longer blocks charging; the shutdown ACCESSORY step still does.
-TEST_F(Tesla221ModeTest, ChargingStaysAllowedInConditioning) {
+// Accessory (manual or automatic) no longer blocks charging; the shutdown ACCESSORY step still does.
+TEST_F(Tesla221ModeTest, ChargingStaysAllowedInAccessory) {
   constexpr uint32_t kChargeW = 5000;
   datalayer.battery.status.override_charge_power_W = kChargeW;
 
@@ -287,13 +279,13 @@ TEST_F(Tesla221ModeTest, ChargingStaysAllowedInConditioning) {
   EXPECT_EQ(datalayer.battery.status.max_charge_power_W, kChargeW);
 }
 
-TEST_F(Tesla221ModeTest, ChargingStaysAllowedWhileBalancingInConditioning) {
+TEST_F(Tesla221ModeTest, ChargingStaysAllowedWhileBalancingInAccessory) {
   datalayer.battery.status.override_charge_power_W = 5000;
   const bool saved_balancing = datalayer.battery_settings.user_requests_balancing;
   datalayer.battery_settings.user_requests_balancing = true;
   ASSERT_TRUE(pack_->set_221_test_mode(2));
   pack_->update_values();
-  // Conditioning does not zero charging; forced balancing still applies its own float power.
+  // Accessory does not zero charging; forced balancing still applies its own float power.
   EXPECT_EQ(datalayer.battery.status.max_charge_power_W, datalayer.battery_settings.balancing_float_power_W);
   EXPECT_GT(datalayer.battery.status.max_charge_power_W, 0u);
   datalayer.battery_settings.user_requests_balancing = saved_balancing;
@@ -317,7 +309,7 @@ TEST_F(Tesla221ModeTest, ChargeLimitIsZeroDuringShutdownAccessoryWithDriveSelect
   EXPECT_EQ(datalayer.battery.status.max_charge_power_W, kChargeW);
 }
 
-TEST_F(Tesla221ModeTest, ChargeLimitIsZeroDuringShutdownAccessoryWithConditioningSelected) {
+TEST_F(Tesla221ModeTest, ChargeLimitIsZeroDuringShutdownAccessoryWithAccessorySelected) {
   constexpr uint32_t kChargeW = 5000;
   datalayer.battery.status.override_charge_power_W = kChargeW;
   ASSERT_TRUE(pack_->set_221_test_mode(2));
@@ -332,7 +324,7 @@ TEST_F(Tesla221ModeTest, ChargeLimitIsZeroDuringShutdownAccessoryWithConditionin
   datalayer.system.info.equipment_stop_active = false;
 }
 
-// Auto Conditioning (setting T221FULL): at any SOC, switches 0x221 from Drive to Conditioning after 3 min with
+// Auto Accessory (setting T221FULL): at any SOC, switches 0x221 from Drive to Accessory after 3 min with
 // |current| < 1 A. Returns to Drive immediately on |current| >= 2 A, after 30 min continuous BMS_balanceState == IDLE
 // (setting done), or on fault, shutdown, forced balancing, or CAN loss. After done or a manual Drive, |current| >= 2 A
 // re-arms entry.
@@ -454,7 +446,7 @@ class Tesla221AutoFullTest : public ::testing::Test {
     }
   }
 
-  // Brings the pack to auto-active Conditioning (setting 2) after 180 s rest.
+  // Brings the pack to auto-active Accessory (setting 2) after 180 s rest.
   void EnterAuto() {
     tesla_221_auto_mode = 2;
     Run(10000, 0, 181);
@@ -477,7 +469,7 @@ TEST_F(Tesla221AutoFullTest, DefaultOffNeverAutoSwitches) {
   EXPECT_STREQ(pack_->get_221_auto_status_text(), "Idle");
 }
 
-TEST_F(Tesla221AutoFullTest, SwitchesToConditioningAfter3MinAtRestAndKeepsChargingAllowed) {
+TEST_F(Tesla221AutoFullTest, SwitchesToAccessoryAfter3MinAtRestAndKeepsChargingAllowed) {
   tesla_221_auto_mode = 2;
   Run(5000, 0, 180);  // t = 0..179 s, 50 % SOC
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
@@ -487,7 +479,7 @@ TEST_F(Tesla221AutoFullTest, SwitchesToConditioningAfter3MinAtRestAndKeepsChargi
   EXPECT_EQ(pack_->get_221_commanded_mode(), 2);
   EXPECT_FALSE(pack_->get_221_charge_blocked());
   EXPECT_EQ(datalayer.battery.status.max_charge_power_W, kChargeW);
-  EXPECT_STREQ(pack_->get_221_auto_status_text(), "Conditioning");
+  EXPECT_STREQ(pack_->get_221_auto_status_text(), "Accessory");
 }
 
 // No SOC or cell-voltage gate: low SOC and low cells enter just like a full pack.
@@ -497,7 +489,7 @@ TEST_F(Tesla221AutoFullTest, EntersAtAnySoc) {
   for (uint16_t soc : {1000, 3000, 5500, 8000, 9890}) {
     Run(soc, 0, 181, soc);
     EXPECT_EQ(pack_->get_221_test_mode(), 2) << "SOC " << soc;
-    Step(soc, 25, soc);  // leave Conditioning again
+    Step(soc, 25, soc);  // leave Accessory again
     ASSERT_EQ(pack_->get_221_test_mode(), 0);
   }
 }
@@ -528,9 +520,9 @@ TEST_F(Tesla221AutoFullTest, EntryNeedsCurrentBelow1A) {
 // Immediate exit (0 s) on |current| >= 2.0 A symmetric (both discharge and charge); +/-1.9 A stays active.
 TEST_F(Tesla221AutoFullTest, ImmediateExitAt2ASymmetricAndStaysAt1Point9A) {
   EnterAuto();
-  Run(5000, 19, 30);  // +1.9 A charge: stays in Conditioning
+  Run(5000, 19, 30);  // +1.9 A charge: stays in Accessory
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
-  Run(5000, -19, 30);  // -1.9 A discharge: stays in Conditioning
+  Run(5000, -19, 30);  // -1.9 A discharge: stays in Accessory
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
   EXPECT_EQ(pack_->get_221_commanded_mode(), 2);
 
@@ -604,7 +596,7 @@ TEST_F(Tesla221AutoFullTest, DoneStaysBelow2AAndReArmsOn2AEitherDirection) {
     Step(5000, 0);
     EXPECT_EQ(pack_->get_221_test_mode(), 2) << "rearm " << rearm;
 
-    // Reset for the next direction: leave Conditioning and finish balancing.
+    // Reset for the next direction: leave Accessory and finish balancing.
     Step(5000, 25);
     ASSERT_EQ(pack_->get_221_test_mode(), 0);
     ASSERT_TRUE(pack_->set_221_test_mode(0));
@@ -612,8 +604,8 @@ TEST_F(Tesla221AutoFullTest, DoneStaysBelow2AAndReArmsOn2AEitherDirection) {
   }
 }
 
-// A SOC drop no longer exits Conditioning.
-TEST_F(Tesla221AutoFullTest, SocDropDoesNotExitConditioning) {
+// A SOC drop no longer exits Accessory.
+TEST_F(Tesla221AutoFullTest, SocDropDoesNotExitAccessory) {
   EnterAuto();
   Run(2000, 0, 300, 2000);
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
@@ -637,11 +629,11 @@ TEST_F(Tesla221AutoFullTest, ManualDriveIsHeldUntil2ASeen) {
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
 }
 
-TEST_F(Tesla221AutoFullTest, ManualConditioningIsNotExitedByIdleOrCurrent) {
+TEST_F(Tesla221AutoFullTest, ManualAccessoryIsNotExitedByIdleOrCurrent) {
   tesla_221_auto_mode = 2;
-  ASSERT_TRUE(pack_->set_221_test_mode(2));                   // manual Conditioning
+  ASSERT_TRUE(pack_->set_221_test_mode(2));                   // manual Accessory
   pack_->handle_incoming_can_frame(AutoFullBalanceState(0));  // IDLE
-  Run(5000, 0, 1900);                                         // > 30 min IDLE must not exit manual Conditioning
+  Run(5000, 0, 1900);                                         // > 30 min IDLE must not exit manual Accessory
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
   Run(5000, 60, 10);
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
@@ -680,7 +672,7 @@ TEST_F(Tesla221AutoFullTest, FaultShutdownAndForcedBalancingGuardAndExit) {
   datalayer.battery_settings.user_requests_balancing = false;
 }
 
-TEST_F(Tesla221AutoFullTest, ShutdownKeepsManuallySelectedConditioning) {
+TEST_F(Tesla221AutoFullTest, ShutdownKeepsManuallySelectedAccessory) {
   ASSERT_TRUE(pack_->set_221_test_mode(2));  // manual, not automatic
   pack_->update_values();
   tesla_221_auto_mode = 2;
@@ -690,12 +682,12 @@ TEST_F(Tesla221AutoFullTest, ShutdownKeepsManuallySelectedConditioning) {
   datalayer.system.info.equipment_stop_active = false;
 }
 
-TEST_F(Tesla221AutoFullTest, CanLossClearsStateAndExitsAutoConditioning) {
+TEST_F(Tesla221AutoFullTest, CanLossClearsStateAndExitsAutoAccessory) {
   EnterAuto();
   pack_->handle_incoming_can_frame(AutoFullBalanceState(0));
   Run(5000, 0, 60);
 
-  // CAN loss: clears BMS_balanceState_seen, done and timers, and drops auto Conditioning.
+  // CAN loss: clears BMS_balanceState_seen, done and timers, and drops auto Accessory.
   datalayer.battery.status.CAN_battery_still_alive = 0;
   pack_->update_values();
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
@@ -703,7 +695,7 @@ TEST_F(Tesla221AutoFullTest, CanLossClearsStateAndExitsAutoConditioning) {
   EXPECT_STREQ(pack_->get_221_auto_status_text(), "Idle");
   EXPECT_EQ(pack_->get_221_auto_label(), 0);
 
-  // CAN returns: at rest, auto Conditioning enters again after 3 min.
+  // CAN returns: at rest, auto Accessory enters again after 3 min.
   datalayer.battery.status.CAN_battery_still_alive = CAN_STILL_ALIVE;
   Run(5000, 0, 181);
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
@@ -734,12 +726,12 @@ TEST_F(Tesla221AutoFullTest, PerPackIsolation) {
   }
 
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
-  EXPECT_STREQ(pack_->get_221_auto_status_text(), "Conditioning");
+  EXPECT_STREQ(pack_->get_221_auto_status_text(), "Accessory");
   EXPECT_EQ(pack2.get_221_test_mode(), 0);
   EXPECT_STREQ(pack2.get_221_auto_status_text(), "Waiting for rest");
 }
 
-// Label next to the Conditioning button.
+// Label next to the Accessory button.
 TEST_F(Tesla221AutoFullTest, LabelShowsWaitingForCurrentAndCountdown) {
   tesla_221_auto_mode = 2;
   Run(5000, 10, 3);  // 1.0 A charge
@@ -751,7 +743,7 @@ TEST_F(Tesla221AutoFullTest, LabelShowsWaitingForCurrentAndCountdown) {
   EXPECT_EQ(pack_->get_221_auto_label(), 1);
   EXPECT_EQ(pack_->get_221_auto_countdown_s(), 179);
   Run(5000, 0, 180);
-  ASSERT_EQ(pack_->get_221_test_mode(), 2);  // Conditioning: hidden
+  ASSERT_EQ(pack_->get_221_test_mode(), 2);  // Accessory: hidden
   EXPECT_EQ(pack_->get_221_auto_label(), 0);
   EXPECT_EQ(pack_->get_221_auto_countdown_s(), 0);
 }
@@ -785,7 +777,7 @@ TEST_F(Tesla221AutoFullTest, CountdownDecrementsWhileDwellRuns) {
   Run(5000, 0, 179);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   EXPECT_EQ(pack_->get_221_auto_countdown_s(), 1);
-  Step(5000, 0);  // 180 s after the restart: Conditioning enters
+  Step(5000, 0);  // 180 s after the restart: Accessory enters
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
   EXPECT_EQ(pack_->get_221_auto_countdown_s(), 0);
 }
@@ -808,7 +800,7 @@ TEST_F(Tesla221AutoFullTest, LabelHiddenWhenDisabledDoneOverriddenOrShutdown) {
   Step(5000, 15);
   EXPECT_EQ(pack_->get_221_auto_label(), 2);
 
-  ASSERT_TRUE(pack_->set_221_test_mode(2));  // manual Conditioning
+  ASSERT_TRUE(pack_->set_221_test_mode(2));  // manual Accessory
   Step(5000, 15);
   EXPECT_EQ(pack_->get_221_auto_label(), 0);
 }
@@ -831,7 +823,7 @@ TEST_F(Tesla221AutoFullTest, LabelHiddenAfterManualDriveAndWhenDone) {
   EXPECT_EQ(pack_->get_221_auto_label(), 0);
 }
 
-TEST_F(Tesla221AutoFullTest, AdvancedHtmlRendersAutoConditioningStatusPerPack) {
+TEST_F(Tesla221AutoFullTest, AdvancedHtmlRendersAutoAccessoryStatusPerPack) {
   static char manufacture_date[] = "";
   datalayer_extended.tesla.battery_manufactureDate = manufacture_date;
   auto has_text = [&](const char* needle) {
@@ -840,17 +832,17 @@ TEST_F(Tesla221AutoFullTest, AdvancedHtmlRendersAutoConditioningStatusPerPack) {
   };
   tesla_221_auto_mode = 2;
   Step(5000, 15);
-  EXPECT_TRUE(has_text("Auto Conditioning: Waiting for rest"));
+  EXPECT_TRUE(has_text("Auto Accessory: Waiting for rest"));
 
   Run(5000, 0, 10);
-  EXPECT_TRUE(has_text("Auto Conditioning: Waiting for rest"));
+  EXPECT_TRUE(has_text("Auto Accessory: Waiting for rest"));
 
   Run(5000, 0, 171);
-  EXPECT_TRUE(has_text("Auto Conditioning: Conditioning"));
+  EXPECT_TRUE(has_text("Auto Accessory: Accessory"));
 
   pack_->handle_incoming_can_frame(AutoFullBalanceState(0));
   Run(5000, 0, 1801);
-  EXPECT_TRUE(has_text("Auto Conditioning: Done"));
+  EXPECT_TRUE(has_text("Auto Accessory: Done"));
 }
 
 TEST_F(Tesla221AutoFullTest, ModelSXIsNotAffected) {
@@ -956,7 +948,7 @@ TEST_F(Tesla221ManualModeBootTest, ModelSXIsNotSeeded) {
 
 TEST_F(Tesla221ManualModeBootTest, AutoFullTransitionsDoNotChangeSavedManualMode) {
   set_tesla_221_manual_mode(0, true);  // user last picked Drive
-  EnterAuto();                         // automation switches to Conditioning
+  EnterAuto();                         // automation switches to Accessory
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
   EXPECT_EQ(get_tesla_221_manual_mode(), 0);
   Step(10000, 20);  // >= 2 A charge: automation returns to Drive immediately
@@ -964,13 +956,13 @@ TEST_F(Tesla221ManualModeBootTest, AutoFullTransitionsDoNotChangeSavedManualMode
   EXPECT_EQ(get_tesla_221_manual_mode(), 0);
 
   ASSERT_TRUE(pack_->set_221_test_mode(2));
-  set_tesla_221_manual_mode(2, true);  // user last picked Conditioning
+  set_tesla_221_manual_mode(2, true);  // user last picked Accessory
   pack_->update_values();
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
   EXPECT_EQ(get_tesla_221_manual_mode(), 2);
 }
 
-TEST_F(Tesla221ManualModeBootTest, BootConditioningWithAutoFullOffStaysConditioning) {
+TEST_F(Tesla221ManualModeBootTest, BootAccessoryWithAutoFullOffStaysAccessory) {
   set_tesla_221_manual_mode(2, false);
   tesla_221_auto_mode = 0;
   Reboot();
@@ -980,20 +972,20 @@ TEST_F(Tesla221ManualModeBootTest, BootConditioningWithAutoFullOffStaysCondition
   Run(10000, 0, 30);  // full and idle, but automation is off
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
   EXPECT_EQ(pack_->get_221_commanded_mode(), 2);
-  EXPECT_FALSE(pack_->get_221_charge_blocked());  // Conditioning does not block charging
+  EXPECT_FALSE(pack_->get_221_charge_blocked());  // Accessory does not block charging
   EXPECT_EQ(datalayer.battery.status.max_charge_power_W, kChargeW);
 }
 
-TEST_F(Tesla221ManualModeBootTest, BootConditioningWithAutoFullConditioningStaysConditioning) {
+TEST_F(Tesla221ManualModeBootTest, BootAccessoryWithAutoFullAccessoryStaysAccessory) {
   set_tesla_221_manual_mode(2, false);
   tesla_221_auto_mode = 2;
   Reboot();
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
   Run(5000, 0, 30);
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
-  Run(10000, 0, 60);  // full and idle: stays Conditioning (manual, not auto-active)
+  Run(10000, 0, 60);  // full and idle: stays Accessory (manual, not auto-active)
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
-  Run(10000, 50, 10);  // >= 2 A charge does not return a manual Conditioning to Drive
+  Run(10000, 50, 10);  // >= 2 A charge does not return a manual Accessory to Drive
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
   EXPECT_EQ(pack_->get_221_commanded_mode(), 2);
   EXPECT_EQ(get_tesla_221_manual_mode(), 2);

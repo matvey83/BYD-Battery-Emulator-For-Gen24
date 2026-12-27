@@ -32,7 +32,7 @@ class TeslaLegacyHtmlRenderer : public TeslaHtmlRenderer {
 enum Tesla221AutoStatus : uint8_t {
   TESLA_221_AUTO_IDLE = 0,
   TESLA_221_AUTO_WAITING_FOR_REST = 1,
-  TESLA_221_AUTO_CONDITIONING = 2,
+  TESLA_221_AUTO_ACCESSORY = 2,
   TESLA_221_AUTO_DONE = 3,
 };
 

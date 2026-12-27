@@ -1053,7 +1053,7 @@ void init_webserver() {
   // Route for pause/resume Battery emulator
   update_string("/pause", [](String value) { setBatteryPause(value == "true" || value == "1", false); });
 
-  // Route for the Tesla Model 3/Y 0x221 mode test (value 0 Drive, 2 Conditioning)
+  // Route for the Tesla Model 3/Y 0x221 mode test (value 0 Drive, 2 Accessory)
   update_string(
       "/tesla221Mode",
       [](String value) {
@@ -2548,7 +2548,7 @@ static const char main_page_end[] =
     R"html(<br/><button id='E0' hidden style="background:red;color:white;cursor:pointer;" onclick="if(confirm('This action will attempt to open contactors on the battery. Are you sure?')) { estop(true); }">Open Contactors</button><button id='E1' hidden style="background:green;color:white;cursor:pointer;" onclick="if(confirm('This action will attempt to close contactors and enable power transfer. Are you sure?')) { estop(false); }">Close Contactors</button><br/>
 <style>.t221-sel{background-color:#F5CC00!important;color:#111!important;font-weight:bold}</style><div id='T221box' hidden style="background-color:#333;padding:10px;margin-bottom:10px;border-radius:50px;text-align:center"><h4>Tesla Mode</h4>
 <h4 style="color:#aaa;font-weight:normal;font-size:.85em;margin-bottom:.2em">Commanding pack to set state to:</h4>
-<div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px"><button id='T221B0' style="padding:8px 10px;margin:0;font-size:14px;white-space:nowrap" onclick="send('/tesla221Mode?value=0')">Drive</button><button id='T221B2' style="padding:8px 10px;margin:0;font-size:14px;white-space:nowrap" onclick="send('/tesla221Mode?value=2')">Conditioning</button><span id='T221cd' hidden style="align-self:center;color:#F5CC00;font-size:.9em"></span></div>
+<div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px"><button id='T221B0' style="padding:8px 10px;margin:0;font-size:14px;white-space:nowrap" onclick="send('/tesla221Mode?value=0')">Drive</button><button id='T221B2' style="padding:8px 10px;margin:0;font-size:14px;white-space:nowrap" onclick="send('/tesla221Mode?value=2')">Accessory</button><span id='T221cd' hidden style="align-self:center;color:#F5CC00;font-size:.9em"></span></div>
 <h4 id='T221st' hidden style="color:#bbb;font-weight:normal;font-size:.9em"></h4>
 <h4 id='T221chg' hidden style="color:#F5CC00;font-weight:normal;font-size:.9em"></h4>
 <h4 style="color:#aaa;font-weight:normal;font-size:.85em;margin-bottom:0">Pack is reporting:</h4>
@@ -2572,12 +2572,12 @@ function mode(m){D=m;g('nk').hidden=m!=1;g('nb').hidden=m!=2;document.body.class
 function state(){var s=g('S'),u=g('utc');if(u){O=u.getAttribute('data-t')*1000-new Date;clk()}if(!s)return'';var p=s.getAttribute('data-p')=='1',e=s.getAttribute('data-e')=='1';
 I=s.getAttribute('data-i')||I;g('P0').hidden=p;g('P1').hidden=!p;g('E0').hidden=e;g('E1').hidden=!e;return s.getAttribute('data-b')}
 function t221(){var t=g('T221'),x=g('T221box');if(!x)return;x.hidden=!t;if(!t)return;
-var m=+t.getAttribute('data-s'),c=+t.getAttribute('data-c'),d=t.getAttribute('data-d')=='1',n=['Drive','','Conditioning'],st=g('T221st'),msg='';
+var m=+t.getAttribute('data-s'),c=+t.getAttribute('data-c'),d=t.getAttribute('data-d')=='1',n=['Drive','','Accessory'],st=g('T221st'),msg='';
 for(var i=0;i<3;i+=2){var b=g('T221B'+i);if(i==c)b.classList.add('t221-sel');else b.classList.remove('t221-sel')}
 if(c!=m){msg=c==3?'Shutdown: Going down':c==4?'Shutdown: Off':d&&c==1?'Shutdown':m<3?'Applying '+n[m]+'\u2026':''}
 st.textContent=msg;st.hidden=!msg;
 var cd=g('T221cd');if(cd){var r=+(t.getAttribute('data-r')||0),l=+(t.getAttribute('data-l')||0),c='';
-if(l==1&&r>0)c='At rest; entering CONDITIONING in '+r+(r==1?' second':' seconds')+'\u2026';
+if(l==1&&r>0)c='At rest; entering ACCESSORY in '+r+(r==1?' second':' seconds')+'\u2026';
 else if(l==2)c='Waiting for current under 1 A\u2026';
 cd.textContent=c;cd.hidden=!c}
 var cg=g('T221chg');if(cg){cg.textContent=t.getAttribute('data-x')=='1'?'Charging disabled (0 A)':'';cg.hidden=!cg.textContent}

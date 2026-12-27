@@ -550,10 +550,10 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
   }
 
   if (var == "T221FULL") {
-    // Same mapping as init_stored_settings(): only 2 shows Conditioning, anything else Off.
-    const bool conditioning = normalize_tesla_221_auto_mode(settings.getUInt("T221FULL", 0)) == 2;
-    return String("<option value='0'") + (conditioning ? "" : " selected") + ">Disabled</option><option value='2'" +
-           (conditioning ? " selected" : "") + ">CONDITIONING mode</option>";
+    // Same mapping as init_stored_settings(): only 2 shows Accessory, anything else Off.
+    const bool accessory = normalize_tesla_221_auto_mode(settings.getUInt("T221FULL", 0)) == 2;
+    return String("<option value='0'") + (accessory ? "" : " selected") + ">Disabled</option><option value='2'" +
+           (accessory ? " selected" : "") + ">ACCESSORY mode</option>";
   }
 
   if (var == "BATT3COMM") {
@@ -2538,7 +2538,7 @@ static String oled_views_css() {
         </select>
 
         <div style='grid-column: 1 / -1; margin: 0 0 6px; color: darkgrey; font-size: 0.9em; line-height: 1.4;'>
-            At any SOC, enters CONDITIONING after 3 min at |current| &lt; 1 A. Returns to DRIVE immediately at
+            At any SOC, enters ACCESSORY after 3 min at |current| &lt; 1 A. Returns to DRIVE immediately at
             |current| &gt;= 2 A (charge or discharge), or after 30 min of idle balancing. After the idle exit or a
             manual DRIVE, it enters again only once |current| &gt;= 2 A has been seen.
         </div>
