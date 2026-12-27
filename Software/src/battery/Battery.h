@@ -154,6 +154,8 @@ class Battery {
   virtual uint8_t get_221_auto_label() const { return 0; }
   virtual uint8_t get_tesla_bms_hv_state() { return 0; }
   virtual uint8_t get_tesla_bms_state() { return 0; }
+  virtual uint8_t get_tesla_bms_sm_state_request() { return 0; }
+  virtual bool get_tesla_bms_conditioning_request() { return false; }
   virtual uint8_t get_tesla_bms_contactor_state() { return 0; }
 
   virtual void request_isolation_test() {}

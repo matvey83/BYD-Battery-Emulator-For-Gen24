@@ -120,6 +120,8 @@ class TeslaBattery : public UdsCanBattery {
   friend struct Auto221CountdownPublish;
   uint8_t get_tesla_bms_hv_state() override { return BMS_hvState; }
   uint8_t get_tesla_bms_state() override { return BMS_state; }
+  uint8_t get_tesla_bms_sm_state_request() override { return BMS_smStateRequest; }
+  bool get_tesla_bms_conditioning_request() override { return BMS_conditioningRequest; }
   uint8_t get_tesla_bms_contactor_state() override { return BMS_contactorState; }
 
   BatteryHtmlRenderer& get_status_renderer() override { return renderer; }
@@ -891,6 +893,8 @@ class TeslaBattery : public UdsCanBattery {
   bool BMS_cpMiaOnHvs = false;                //Change to bool
   uint8_t BMS_contactorState = 0;
   uint8_t BMS_state = 0;
+  uint8_t BMS_smStateRequest = 0;          // 0x212 bits 57-60, same enum as BMS_state
+  bool BMS_conditioningRequest = false;    // 0x212 bit 56
   bool bms_isolation_test_active = false;  // BMS_state == FEIM, tracked for the isolation-test event
   uint8_t BMS_hvState = 0;
   uint16_t BMS_isolationResistance = 0;

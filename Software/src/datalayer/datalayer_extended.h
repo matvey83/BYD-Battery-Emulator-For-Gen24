@@ -565,6 +565,8 @@ struct DATALAYER_INFO_TESLA {
   uint8_t BMS_uiChargeStatus;
   uint8_t BMS_contactorState;
   uint8_t BMS_state;
+  uint8_t BMS_smStateRequest;    // 0x212 bits 57-60, same enum as BMS_state
+  bool BMS_conditioningRequest;  // 0x212 bit 56
   uint8_t BMS_hvState;
   /** Balancing state, 0x372 mux 3: 0 idle, 1 balancing, 12 voltage sense harness test. Not sent by every firmware */
   uint8_t BMS_balanceState;
