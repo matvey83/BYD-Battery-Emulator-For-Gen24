@@ -146,7 +146,7 @@ static String balancingRows(const DATALAYER_INFO_TESLA& tesla) {
           (tesla.brick_bleed_valid ? String(tesla.brick_bleed_active) + " of " + String(tesla.brick_bleed_count)
                                    : String("N/A")) +
           "</h4>";
-  rows += "<h4>Auto Conditioning: " + String(getTesla221AutoStatusText(tesla.auto_221_status)) + "</h4>";
+  rows += "<h4>Auto Accessory: " + String(getTesla221AutoStatusText(tesla.auto_221_status)) + "</h4>";
   return rows;
 }
 
@@ -154,8 +154,8 @@ const char* getTesla221AutoStatusText(uint8_t status) {
   switch (status) {
     case TESLA_221_AUTO_WAITING_FOR_REST:
       return "Waiting for rest";
-    case TESLA_221_AUTO_CONDITIONING:
-      return "Conditioning";
+    case TESLA_221_AUTO_ACCESSORY:
+      return "Accessory";
     case TESLA_221_AUTO_DONE:
       return "Done";
     default:

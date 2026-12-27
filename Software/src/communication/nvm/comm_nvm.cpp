@@ -164,9 +164,9 @@ void init_stored_settings() {
   user_selected_inverter_foxess_modules = settings.getUInt("FOXESSMODULES", 0);
   user_selected_inverter_contactor_mode = (inverter_contactor_mode_enum)settings.getUInt("INVICNT", 0);
   user_selected_inverter_deye_workaround = settings.getBool("DEYEBYD", false);
-  // Tesla Model 3/Y auto full mode: 0 off, 2 switch to Conditioning. Anything else boots as off.
+  // Tesla Model 3/Y auto full mode: 0 off, 2 switch to Accessory. Anything else boots as off.
   tesla_221_auto_mode = normalize_tesla_221_auto_mode(settings.getUInt("T221FULL", 0));
-  // Tesla Model 3/Y 0x221 mode test: last manually selected mode, 0 Drive, 2 Conditioning. A legacy 1 (Accessory)
+  // Tesla Model 3/Y 0x221 mode test: last manually selected mode, 0 Drive, 2 Accessory. A legacy 1 (Accessory)
   // and anything else boot as Drive. Loaded before setup_battery() constructs the Tesla packs.
   const uint32_t tesla_221_manual = settings.getUInt("T221MODE", 0);
   set_tesla_221_manual_mode(tesla_221_manual == 2 ? 2 : 0, false);

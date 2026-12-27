@@ -1200,7 +1200,7 @@ void TeslaBattery::
   datalayer_tesla->CP_alertMatrixActive[94] = CP_a095_thermalDcLimitActive;
   datalayer_tesla->CP_alertMatrixActive[95] = CP_a096_pilotWake;
 
-  // Auto Conditioning: may change the 0x221 mode test selection before it is applied below.
+  // Auto Accessory: may change the 0x221 mode test selection before it is applied below.
   update_221_auto_mode();
 
   //Safety checks for CAN message sending
@@ -2557,14 +2557,6 @@ void TeslaBattery::transmit_can(unsigned long currentMillis) {
         generateMuxFrameCounterChecksum(TESLA_221_ACCESSORY_Mux1, frameCounter_TESLA_221, 52, 4, 56, 8);
         transmit_can_frame(&TESLA_221_ACCESSORY_Mux1);
       }
-    } else if (vehicleState == CONDITIONING) {
-      if (alternateMux) {
-        generateMuxFrameCounterChecksum(TESLA_221_CONDITIONING_Mux0, frameCounter_TESLA_221, 52, 4, 56, 8);
-        transmit_can_frame(&TESLA_221_CONDITIONING_Mux0);
-      } else {
-        generateMuxFrameCounterChecksum(TESLA_221_CONDITIONING_Mux1, frameCounter_TESLA_221, 52, 4, 56, 8);
-        transmit_can_frame(&TESLA_221_CONDITIONING_Mux1);
-      }
     } else if (vehicleState == GOING_DOWN) {
       if (alternateMux) {
         generateMuxFrameCounterChecksum(TESLA_221_GOING_DOWN_Mux0, frameCounter_TESLA_221, 52, 4, 56, 8);
@@ -2728,7 +2720,7 @@ bool TeslaBattery::set_221_test_mode(uint8_t mode) {
       test_221_mode.store(CAR_DRIVE, std::memory_order_relaxed);
       break;
     case 2:
-      test_221_mode.store(CONDITIONING, std::memory_order_relaxed);
+      test_221_mode.store(ACCESSORY, std::memory_order_relaxed);
       break;
     default:
       return false;
@@ -2739,24 +2731,23 @@ bool TeslaBattery::set_221_test_mode(uint8_t mode) {
 }
 
 uint8_t TeslaBattery::get_221_test_mode() {
-  return test_221_mode.load(std::memory_order_relaxed) == CONDITIONING ? 2 : 0;
+  return test_221_mode.load(std::memory_order_relaxed) == ACCESSORY ? 2 : 0;
 }
 
 bool TeslaBattery::get_221_charge_blocked() {
   if (!supports_221_mode_test()) {
     return false;
   }
-  // Charging is disabled only while the shutdown ACCESSORY step is commanded on 0x221. Conditioning (manual or
-  // automatic) leaves charging allowed.
-  return vehicleState == ACCESSORY;
+  // Charging is disabled only during the shutdown ACCESSORY step. The operating ACCESSORY mode (manual or
+  // automatic balancing) uses the same 0x221 state, so it must not block charging.
+  return vehicleState == ACCESSORY && shutdown_221_sequence_active();
 }
 
 uint8_t TeslaBattery::get_221_commanded_mode() {
   switch (vehicleState) {
     case ACCESSORY:
-      return 1;
-    case CONDITIONING:
-      return 2;
+      // 1 = shutdown ACCESSORY step, 2 = operating ACCESSORY mode.
+      return shutdown_221_sequence_active() ? 1 : 2;
     case GOING_DOWN:
       return 3;
     case CAR_OFF:
@@ -3266,16 +3257,16 @@ void TeslaBattery::setup(void) {  // Performs one time setup at startup
 }
 
 namespace {
-// Manually selected 0x221 mode (NVS key T221MODE): 0 Drive, 2 Conditioning.
+// Manually selected 0x221 mode (NVS key T221MODE): 0 Drive, 2 Accessory.
 std::atomic<uint8_t> tesla_221_manual_mode{0};
-constexpr uint32_t AUTO_221_FULL_DWELL_MS = 180000;        // 3 min at |current| < 1 A before switching to Conditioning
+constexpr uint32_t AUTO_221_FULL_DWELL_MS = 180000;        // 3 min at |current| < 1 A before switching to Accessory
 constexpr uint32_t AUTO_221_IDLE_EXIT_DWELL_MS = 1800000;  // 30 min continuous BMS_balanceState == IDLE to exit
 constexpr int16_t AUTO_221_ENTRY_CURRENT_LIMIT_DA = 10;    // 1.0 A: entry needs |current| < 1.0 A
 constexpr int16_t AUTO_221_EXIT_CURRENT_LIMIT_DA = 20;     // 2.0 A: immediate exit, and re-arm after Done/manual Drive
 
 }  // namespace
 
-// Auto full mode setting (NVS key T221FULL): 0 off, 2 Conditioning.
+// Auto full mode setting (NVS key T221FULL): 0 off, 2 Accessory.
 uint8_t tesla_221_auto_mode = 0;
 
 uint8_t get_tesla_221_manual_mode() {
@@ -3303,13 +3294,13 @@ uint8_t TeslaBattery::initial_221_test_mode() {
   }
   switch (tesla_221_manual_mode.load(std::memory_order_relaxed)) {
     case 2:
-      return CONDITIONING;
+      return ACCESSORY;
     default:
       return CAR_DRIVE;
   }
 }
 
-// Label states next to the Conditioning button (get_221_auto_label()).
+// Label states next to the Accessory button (get_221_auto_label()).
 enum : uint8_t {
   AUTO_221_LABEL_HIDDEN = 0,
   AUTO_221_LABEL_COUNTDOWN = 1,
@@ -3349,7 +3340,7 @@ uint16_t TeslaBattery::get_221_auto_countdown_s() const {
   }
   const uint32_t elapsed = millis() - auto_221_countdown_since_ms.load(std::memory_order_relaxed);
   const uint32_t rem_ms = elapsed < AUTO_221_FULL_DWELL_MS ? AUTO_221_FULL_DWELL_MS - elapsed : 0;
-  // Stays at 1 s until the next update enters Conditioning, so the label never reads 0 s.
+  // Stays at 1 s until the next update enters Accessory, so the label never reads 0 s.
   return rem_ms == 0 ? 1 : (uint16_t)((rem_ms + 999) / 1000);
 }
 
@@ -3363,7 +3354,7 @@ void TeslaBattery::update_221_auto_mode() {
     datalayer_tesla->auto_221_status = status;
   };
 
-  // CAN loss: clear stale balance readings, done and timers, and drop auto Conditioning.
+  // CAN loss: clear stale balance readings, done and timers, and drop auto Accessory.
   if (datalayer_battery->status.CAN_battery_still_alive == 0) {
     datalayer_tesla->BMS_balanceState_seen = false;
     if (auto_221_active) {
@@ -3387,7 +3378,7 @@ void TeslaBattery::update_221_auto_mode() {
   // The setting is loaded once at boot, so it cannot change while the emulator runs.
   const uint8_t setting = tesla_221_auto_mode;
 
-  // Manual click (web task): the user takes over. Drive picked while auto Conditioning is enabled holds off
+  // Manual click (web task): the user takes over. Drive picked while auto Accessory is enabled holds off
   // until |current| >= 2.0 A is seen again.
   const uint32_t manual_seq = manual_221_seq.load(std::memory_order_acquire);
   if (manual_seq != seen_manual_221_seq) {
@@ -3399,7 +3390,7 @@ void TeslaBattery::update_221_auto_mode() {
   }
 
   // Shutdown (equipment stop, FAULT or inverter blocking contactor closing) or forced balancing:
-  // drop an automatic Conditioning and reset timers, skipping entry until normal drive resumes.
+  // drop an automatic Accessory and reset timers, skipping entry until normal drive resumes.
   if (shutdown || forced_balancing) {
     if (auto_221_active) {
       test_221_mode.store(CAR_DRIVE, std::memory_order_relaxed);
@@ -3442,7 +3433,7 @@ void TeslaBattery::update_221_auto_mode() {
     } else {
       auto_221_idle_exit_timing = false;
     }
-    set_status(TESLA_221_AUTO_CONDITIONING);
+    set_status(TESLA_221_AUTO_ACCESSORY);
     return;
   }
 
@@ -3457,10 +3448,10 @@ void TeslaBattery::update_221_auto_mode() {
     auto_221_full_timing = true;
     auto_221_full_since_ms = now;
   } else if (now - auto_221_full_since_ms >= AUTO_221_FULL_DWELL_MS) {
-    test_221_mode.store(CONDITIONING, std::memory_order_relaxed);
+    test_221_mode.store(ACCESSORY, std::memory_order_relaxed);
     auto_221_active = true;
     auto_221_full_timing = false;
-    set_status(TESLA_221_AUTO_CONDITIONING);
+    set_status(TESLA_221_AUTO_ACCESSORY);
     return;
   }
 
