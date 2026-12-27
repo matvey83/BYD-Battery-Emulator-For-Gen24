@@ -891,6 +891,7 @@ class TeslaBattery : public UdsCanBattery {
   bool BMS_cpMiaOnHvs = false;                //Change to bool
   uint8_t BMS_contactorState = 0;
   uint8_t BMS_state = 0;
+  bool bms_isolation_test_active = false;  // BMS_state == FEIM, tracked for the isolation-test event
   uint8_t BMS_hvState = 0;
   uint16_t BMS_isolationResistance = 0;
   bool BMS_chargeRequest = false;    //Change to bool

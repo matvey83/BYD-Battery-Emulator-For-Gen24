@@ -217,6 +217,7 @@ void init_events(void) {
   set_battery_event_level(EVENT_BATTERY_VALUE_UNAVAILABLE, EVENT_LEVEL_WARNING);
   set_battery_event_level(EVENT_BATTERY_ISOLATION, EVENT_LEVEL_WARNING);
   set_battery_event_level(EVENT_BATTERY_SOC_RECALIBRATION, EVENT_LEVEL_INFO);
+  set_battery_event_level(EVENT_BMS_ISOLATION_TEST, EVENT_LEVEL_INFO);
   set_battery_event_level(EVENT_BYD_AUTO_SOC_CALIBRATION, EVENT_LEVEL_INFO);
   set_battery_event_level(EVENT_BYD_CHARGE_TERMINATED, EVENT_LEVEL_INFO);
   set_battery_event_level(EVENT_BYD_CONTACTOR_MISMATCH, EVENT_LEVEL_WARNING);
@@ -560,6 +561,8 @@ static String get_event_base_message(EVENTS_ENUM_TYPE event) {
       return "Battery reports isolation error. High voltage might be leaking to ground. Check battery!";
     case EVENT_BATTERY_SOC_RECALIBRATION:
       return "The BMS updated the HV battery State of Charge (SOC) by more than 3% based on SocByOcv.";
+    case EVENT_BMS_ISOLATION_TEST:
+      return "Tesla BMS started an isolation test (FEIM).";
     case EVENT_BYD_AUTO_SOC_CALIBRATION:
       return "Auto SOC recalibration to 100% triggered. Data column shows drift% below 100%.";
     case EVENT_BYD_CHARGE_TERMINATED:

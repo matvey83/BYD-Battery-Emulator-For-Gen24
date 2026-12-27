@@ -1010,4 +1010,40 @@ TEST_F(Tesla221ManualModeBootTest, BootDriveWithAutoFullStillAutoSwitchesAtRest)
   EXPECT_EQ(get_tesla_221_manual_mode(), 0);
 }
 
+// 0x212 BMS_status: BMS_state is 4 bits at bit 32 (low nibble of byte 4).
+// 4 = FEIM, the periodic isolation check.
+TEST_F(Tesla221ModeTest, IsolationTestEventLogsEachFeimStart) {
+  auto send_state = [&](uint8_t bms_state) {
+    CAN_frame frame = {};
+    frame.ID = 0x212;
+    frame.DLC = 8;
+    frame.data.u8[4] = bms_state & 0x0F;
+    pack_->handle_incoming_can_frame(frame);
+  };
+  const EVENTS_STRUCT_TYPE* ev = get_event_pointer(EVENT_BMS_ISOLATION_TEST);
+  ASSERT_NE(ev, nullptr);
+  reset_all_events();
+  EXPECT_EQ(get_event_level(EVENT_BMS_ISOLATION_TEST), EVENT_LEVEL_INFO);
+
+  send_state(2);  // SUPPORT
+  EXPECT_NE(ev->state, EVENT_STATE_ACTIVE);
+  EXPECT_EQ(ev->occurences, 0);
+
+  send_state(4);  // FEIM starts
+  EXPECT_EQ(pack_->get_tesla_bms_state(), 4);
+  EXPECT_EQ(ev->state, EVENT_STATE_ACTIVE);
+  EXPECT_EQ(ev->occurences, 1);
+
+  send_state(4);  // still FEIM: no extra count
+  EXPECT_EQ(ev->occurences, 1);
+
+  send_state(1);  // FEIM ends
+  EXPECT_EQ(ev->state, EVENT_STATE_INACTIVE);
+
+  send_state(4);  // next isolation test
+  EXPECT_EQ(ev->state, EVENT_STATE_ACTIVE);
+  EXPECT_EQ(ev->occurences, 2);
+  reset_all_events();
+}
+
 }  // namespace

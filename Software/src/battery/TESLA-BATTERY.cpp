@@ -1313,6 +1313,16 @@ void TeslaBattery::handle_incoming_can_frame(CAN_frame rx_frame) {
       //(0x0FU));  //0 "STANDBY" 1 "DRIVE" 2 "SUPPORT" 3 "CHARGE" 4 "FEIM" 5 "CLEAR_FAULT" 6 "FAULT" 7 "WELD" 8 "TEST" 9 "SNA" ;
       BMS_state = static_cast<uint8_t>(extract_signal_value(rx_frame.data.u8, 32, 4));
       //0 "STANDBY" 1 "DRIVE" 2 "SUPPORT" 3 "CHARGE" 4 "FEIM" 5 "CLEAR_FAULT" 6 "FAULT" 7 "WELD" 8 "TEST" 9 "SNA" 10 "BMS_DIAG";
+      // FEIM (4) is the periodic isolation check. Log each start, and clear it when FEIM ends.
+      {
+        const bool isolation_test = BMS_state == 4;
+        if (isolation_test && !bms_isolation_test_active) {
+          set_event(EVENT_BMS_ISOLATION_TEST, 0, battery_index);
+        } else if (!isolation_test && bms_isolation_test_active) {
+          clear_event(EVENT_BMS_ISOLATION_TEST, battery_index);
+        }
+        bms_isolation_test_active = isolation_test;
+      }
       BMS_hvState = (rx_frame.data.u8[2] & (0x07U));
       //0 "DOWN" 1 "COMING_UP" 2 "GOING_DOWN" 3 "UP_FOR_DRIVE" 4 "UP_FOR_CHARGE" 5 "UP_FOR_DC_CHARGE" 6 "UP" ;
       BMS_isolationResistance =
