@@ -92,6 +92,9 @@ class TeslaBattery : public UdsCanBattery {
   uint8_t get_tesla_bms_state() override { return BMS_state; }
   uint8_t get_tesla_bms_sm_state_request() override { return BMS_smStateRequest; }
   bool get_tesla_bms_conditioning_request() override { return BMS_conditioningRequest; }
+  String get_tesla_last_iso_test_label() const override;
+  bool iso_test_has_been_seen() const { return iso_test_seen.load(std::memory_order_acquire); }
+  bool iso_test_is_active() const { return iso_test_active.load(std::memory_order_acquire); }
   uint8_t get_tesla_bms_contactor_state() override { return BMS_contactorState; }
 
   BatteryHtmlRenderer& get_status_renderer() override { return renderer; }
@@ -841,6 +844,10 @@ class TeslaBattery : public UdsCanBattery {
   uint8_t BMS_smStateRequest = 0;          // 0x212 bits 57-60, same enum as BMS_state
   bool BMS_conditioningRequest = false;    // 0x212 bit 56
   bool bms_isolation_test_active = false;  // BMS_state == FEIM, tracked for the isolation-test event
+  // Last FEIM isolation test, written by the CAN receive path and read by the web task.
+  std::atomic<bool> iso_test_seen{false};
+  std::atomic<bool> iso_test_active{false};
+  std::atomic<uint64_t> iso_test_last_ms{0};
   uint8_t BMS_hvState = 0;
   uint16_t BMS_isolationResistance = 0;
   bool BMS_chargeRequest = false;    //Change to bool

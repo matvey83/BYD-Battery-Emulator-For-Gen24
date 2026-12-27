@@ -1082,4 +1082,45 @@ TEST_F(Tesla221ModeTest, DecodesSmStateRequestAndConditioningRequest) {
   EXPECT_FALSE(pack_->get_tesla_bms_conditioning_request());
 }
 
+TEST_F(Tesla221ModeTest, LastIsolationTestLabelTracksFeim) {
+  auto send_state = [&](uint8_t bms_state) {
+    CAN_frame frame = {};
+    frame.ID = 0x212;
+    frame.DLC = 8;
+    frame.data.u8[4] = bms_state & 0x0F;
+    pack_->handle_incoming_can_frame(frame);
+  };
+  EXPECT_FALSE(pack_->iso_test_has_been_seen());
+  EXPECT_FALSE(pack_->iso_test_is_active());
+  EXPECT_STREQ(pack_->get_tesla_last_iso_test_label().c_str(), "None");
+
+  send_state(2);
+  EXPECT_STREQ(pack_->get_tesla_last_iso_test_label().c_str(), "None");
+
+  send_state(4);
+  EXPECT_TRUE(pack_->iso_test_has_been_seen());
+  EXPECT_TRUE(pack_->iso_test_is_active());
+  EXPECT_STREQ(pack_->get_tesla_last_iso_test_label().c_str(), "Running");
+
+  const uint64_t during = 1000000;
+  set_millis64(during + 30000);
+  send_state(4);  // still running: end time follows the test
+  EXPECT_STREQ(pack_->get_tesla_last_iso_test_label().c_str(), "Running");
+
+  set_millis64(during + 40000);
+  send_state(1);  // FEIM ends
+  EXPECT_TRUE(pack_->iso_test_has_been_seen());
+  EXPECT_FALSE(pack_->iso_test_is_active());
+  EXPECT_STREQ(pack_->get_tesla_last_iso_test_label().c_str(), "0s ago");
+
+  set_millis64(during + 40000 + 45000);
+  EXPECT_STREQ(pack_->get_tesla_last_iso_test_label().c_str(), "45s ago");
+
+  set_millis64(during + 40000 + 12 * 60000);
+  EXPECT_STREQ(pack_->get_tesla_last_iso_test_label().c_str(), "12m ago");
+
+  set_millis64(during + 40000 + (2 * 3600 + 15 * 60) * 1000ULL);
+  EXPECT_STREQ(pack_->get_tesla_last_iso_test_label().c_str(), "2h 15m ago");
+}
+
 }  // namespace
