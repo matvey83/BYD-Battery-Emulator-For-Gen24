@@ -17,6 +17,7 @@
 #include "hw_settings_filter.h"
 #include "index_html.h"
 #include "src/battery/BATTERIES.h"
+#include "src/battery/TESLA-BATTERY.h"
 #include "src/inverter/INVERTERS.h"
 #include "src/shunt/QNHCK2-16.h"
 #include "src/shunt/Shunt.h"
@@ -527,6 +528,13 @@ String settings_processor(const String& var, BatteryEmulatorSettingsStore& setti
   if (var == "BATT2COMM") {
     return options_for_enum((comm_interface)settings.getUInt("BATT2COMM", (int)comm_interface::CanNative),
                             name_for_comm_interface);
+  }
+
+  if (var == "T221FULL") {
+    // Same mapping as init_stored_settings(): only 2 shows Accessory, anything else Off.
+    const bool accessory = normalize_tesla_221_auto_mode(settings.getUInt("T221FULL", 0)) == 2;
+    return String("<option value='0'") + (accessory ? "" : " selected") + ">Disabled</option><option value='2'" +
+           (accessory ? " selected" : "") + ">ACCESSORY mode</option>";
   }
 
   if (var == "BATT3COMM") {
@@ -1983,6 +1991,12 @@ String qnhck_zero_text(uint16_t zero_mV) {
       display: contents;
     }
 
+    /* Tesla Model 3/Y (32) only */
+    form .if-tesla3y { display: none; }
+    form[data-battery="32"] .if-tesla3y {
+      display: contents;
+    }
+
     form .if-tesla { display: none; }
     form[data-battery="32"] .if-tesla, form[data-battery="33"] .if-tesla {
       display: contents;
@@ -2547,6 +2561,26 @@ String qnhck_zero_text(uint16_t zero_mV) {
 
         </div>
 
+        </div>
+        </div>
+
+        <div class="if-tesla3y">
+        <div class="settings-card needs-hw">
+        <h3>Tesla balancing</h3>
+        <div style='display: grid; grid-template-columns: 1fr 1.5fr; gap: 10px; align-items: center;'>
+
+        <label for='T221FULL'>Balance pack at rest: </label>
+        <select name='T221FULL' id='T221FULL'>
+            %T221FULL%
+        </select>
+
+        <div style='grid-column: 1 / -1; margin: 0 0 6px; color: darkgrey; font-size: 0.9em; line-height: 1.4;'>
+            If an isolation test ran within the last 4 hours, enters ACCESSORY at real SOC &gt;= 70% after 3 min at |current| &lt; 1 A. Otherwise, including when no isolation test has been seen, enters at scaled SOC &gt;= 99%. Returns to DRIVE immediately at
+            |current| &gt;= 2 A (charge or discharge), or after 30 min of idle balancing. After the idle exit or a
+            manual DRIVE, it enters again only once |current| &gt;= 2 A has been seen.
+        </div>
+
+        </div>
         </div>
         </div>
 

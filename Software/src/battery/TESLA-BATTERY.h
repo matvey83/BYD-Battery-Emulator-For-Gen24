@@ -1,5 +1,6 @@
 #ifndef TESLA_BATTERY_H
 #define TESLA_BATTERY_H
+#include <atomic>
 #include "../datalayer/datalayer.h"
 #include "../datalayer/datalayer_extended.h"
 #include "TESLA-HTML.h"
@@ -70,6 +71,32 @@ class TeslaBattery : public UdsCanBattery {
   bool supports_charged_energy() { return true; }
 
   bool supports_manual_balancing() { return true; }
+
+  // 0x221 mode test (Model 3/Y only; Model S/X use the same driver but are excluded)
+  bool supports_221_mode_test() override { return user_selected_battery_type == BatteryType::TeslaModel3Y; }
+  bool set_221_test_mode(uint8_t mode) override;
+  uint8_t get_221_test_mode() override;
+  uint8_t get_221_commanded_mode() override;
+  bool get_221_charge_blocked() override;
+  // Same gate as the shutdown sequence in update_values(): true while 0x221 is in the power-down sequence.
+  bool shutdown_221_sequence_active() const {
+    return !((datalayer.system.status.inverter_allows_contactor_closing == true) &&
+             (datalayer.system.status.system_status != FAULT) && (!datalayer.system.info.equipment_stop_active));
+  }
+  const char* get_221_auto_status_text() const { return getTesla221AutoStatusText(datalayer_tesla->auto_221_status); }
+  uint16_t get_221_auto_countdown_s() const override;
+  uint8_t get_221_auto_label() const override;
+  void publish_221_auto_label();
+  friend struct Auto221CountdownPublish;
+  uint8_t get_tesla_bms_hv_state() override { return BMS_hvState; }
+  uint8_t get_tesla_bms_state() override { return BMS_state; }
+  uint8_t get_tesla_bms_sm_state_request() override { return BMS_smStateRequest; }
+  bool get_tesla_bms_conditioning_request() override { return BMS_conditioningRequest; }
+  String get_tesla_last_iso_test_label() const override;
+  bool iso_test_has_been_seen() const { return iso_test_seen.load(std::memory_order_acquire); }
+  bool iso_test_is_active() const { return iso_test_active.load(std::memory_order_acquire); }
+  bool auto_221_soc_allows_entry() const;
+  uint8_t get_tesla_bms_contactor_state() override { return BMS_contactorState; }
 
   BatteryHtmlRenderer& get_status_renderer() override { return renderer; }
 
@@ -272,6 +299,25 @@ class TeslaBattery : public UdsCanBattery {
   static const uint8_t CAR_DRIVE = 1;
   static const uint8_t ACCESSORY = 2;
   static const uint8_t GOING_DOWN = 3;
+  // 0x221 mode test selection (Drive or Accessory). Written by the web task, read by update_values().
+  // Seeded at construction from the persisted manual selection (NVS key T221MODE), Drive by default.
+  std::atomic<uint8_t> test_221_mode{initial_221_test_mode()};
+  // Auto full mode (persisted setting T221FULL, read at boot). The web task only bumps the manual click counter;
+  // update_values() (battery task) owns test_221_mode changes made by the automation and all the state below.
+  std::atomic<uint32_t> manual_221_seq{0};  // incremented by every manual set_221_test_mode() call
+  uint32_t seen_manual_221_seq = 0;
+  bool auto_221_active = false;        // Accessory was entered by the automation
+  bool auto_221_done = false;          // set on 30 min continuous BMS_balanceState == IDLE exit
+  bool manual_drive_override = false;  // user picked Drive: hold off until |current| >= 2.0 A is seen again
+  bool auto_221_full_timing = false;   // 3 min rest dwell while |current| < 1 A
+  uint32_t auto_221_full_since_ms = 0;
+  // Copy of the dwell start for the web task, and the label state next to the Accessory button.
+  std::atomic<uint8_t> auto_221_label{0};
+  std::atomic<uint32_t> auto_221_countdown_since_ms{0};
+  bool auto_221_idle_exit_timing = false;  // 30 min continuous BMS_balanceState == IDLE while auto-active
+  uint32_t auto_221_idle_exit_since_ms = 0;
+  void update_221_auto_mode();
+  static uint8_t initial_221_test_mode();
   uint8_t powerDownSeconds = 9;  // Car power down (i.e. contactor open) tracking timer, 3 seconds per sendingState
   //0x2E1 VCFRONT_status, 6 mux tracker
   uint8_t muxNumber_TESLA_2E1 = 0;
@@ -796,6 +842,13 @@ class TeslaBattery : public UdsCanBattery {
   bool BMS_cpMiaOnHvs = false;                //Change to bool
   uint8_t BMS_contactorState = 0;
   uint8_t BMS_state = 0;
+  uint8_t BMS_smStateRequest = 0;          // 0x212 bits 57-60, same enum as BMS_state
+  bool BMS_conditioningRequest = false;    // 0x212 bit 56
+  bool bms_isolation_test_active = false;  // BMS_state == FEIM, tracked for the isolation-test event
+  // Last FEIM isolation test, written by the CAN receive path and read by the web task.
+  std::atomic<bool> iso_test_seen{false};
+  std::atomic<bool> iso_test_active{false};
+  std::atomic<uint64_t> iso_test_last_ms{0};
   uint8_t BMS_hvState = 0;
   uint16_t BMS_isolationResistance = 0;
   bool BMS_chargeRequest = false;    //Change to bool
@@ -1304,5 +1357,19 @@ class TeslaBattery : public UdsCanBattery {
   bool CP_a095_thermalDcLimitActive = false;
   bool CP_a096_pilotWake = false;
 };
+
+// Auto full mode setting (persisted, key T221FULL): 0 off, 2 switch to Accessory. Default 0.
+// Loaded from NVS at boot, so a change on the Settings page takes effect after a reboot.
+extern uint8_t tesla_221_auto_mode;
+// Stored T221FULL -> setting: only 2 enables Accessory, anything else (including a legacy 1) is off.
+inline uint8_t normalize_tesla_221_auto_mode(uint32_t stored) {
+  return stored == 2 ? 2 : 0;
+}
+
+// Manually selected 0x221 mode test selection (persisted, key T221MODE): 0 Drive, 2 Accessory (legacy
+// 1 = Accessory boots as Drive). Default 0. Seeds test_221_mode of every Tesla pack constructed afterwards.
+uint8_t get_tesla_221_manual_mode();
+// Stores the value in RAM and, with persist set, in NVS. Call only for manual web selections.
+void set_tesla_221_manual_mode(uint8_t mode, bool persist);
 
 #endif
