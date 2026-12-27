@@ -2575,7 +2575,7 @@ String qnhck_zero_text(uint16_t zero_mV) {
         </select>
 
         <div style='grid-column: 1 / -1; margin: 0 0 6px; color: darkgrey; font-size: 0.9em; line-height: 1.4;'>
-            At real SOC &gt;= 70%, enters ACCESSORY after 3 min at |current| &lt; 1 A. Returns to DRIVE immediately at
+            If an isolation test ran within the last 4 hours, enters ACCESSORY at real SOC &gt;= 70% after 3 min at |current| &lt; 1 A. Otherwise, including when no isolation test has been seen, enters at scaled SOC &gt;= 99%. Returns to DRIVE immediately at
             |current| &gt;= 2 A (charge or discharge), or after 30 min of idle balancing. After the idle exit or a
             manual DRIVE, it enters again only once |current| &gt;= 2 A has been seen.
         </div>

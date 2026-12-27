@@ -3303,9 +3303,25 @@ constexpr uint32_t AUTO_221_FULL_DWELL_MS = 180000;        // 3 min at |current|
 constexpr uint32_t AUTO_221_IDLE_EXIT_DWELL_MS = 1800000;  // 30 min continuous BMS_balanceState == IDLE to exit
 constexpr int16_t AUTO_221_ENTRY_CURRENT_LIMIT_DA = 10;    // 1.0 A: entry needs |current| < 1.0 A
 constexpr int16_t AUTO_221_EXIT_CURRENT_LIMIT_DA = 20;     // 2.0 A: immediate exit, and re-arm after Done/manual Drive
-constexpr uint16_t AUTO_221_MIN_SOC = 7000;  // 70.00 % real SOC: auto Accessory entry needs real SOC >= 70 %
+constexpr uint16_t AUTO_221_MIN_SOC = 7000;          // 70.00 % real SOC, used when an isolation test ran within 4 h
+constexpr uint16_t AUTO_221_FULL_SCALED_SOC = 9900;  // 99.00 % scaled SOC, used otherwise
+constexpr uint64_t AUTO_221_RECENT_ISO_TEST_MS = 4ULL * 60 * 60 * 1000;  // 4 hours
 
 }  // namespace
+
+bool TeslaBattery::auto_221_soc_allows_entry() const {
+  // In off-grid setups we want to avoid triggering isolation tests except when the pack is fully
+  // charged and the house is running off solar. A recent isolation test means the pack was recently
+  // in that situation, so entry may use real SOC >= 70 %. Otherwise entry waits for scaled SOC >= 99 %.
+  const bool recent_iso_test =
+      iso_test_seen.load(std::memory_order_acquire) &&
+      (iso_test_active.load(std::memory_order_acquire) ||
+       millis64() - iso_test_last_ms.load(std::memory_order_relaxed) < AUTO_221_RECENT_ISO_TEST_MS);
+  if (recent_iso_test) {
+    return datalayer_battery->status.real_soc >= AUTO_221_MIN_SOC;
+  }
+  return datalayer_battery->status.reported_soc >= AUTO_221_FULL_SCALED_SOC;
+}
 
 // Auto full mode setting (NVS key T221FULL): 0 off, 2 Accessory.
 uint8_t tesla_221_auto_mode = 0;
@@ -3363,8 +3379,7 @@ void TeslaBattery::publish_221_auto_label() {
     label = AUTO_221_LABEL_COUNTDOWN;
   } else if (tesla_221_auto_mode != 0 && !auto_221_active && !auto_221_done && !manual_drive_override && !shutdown &&
              !datalayer.battery_settings.user_requests_balancing &&
-             datalayer_battery->status.CAN_battery_still_alive != 0 &&
-             datalayer_battery->status.real_soc >= AUTO_221_MIN_SOC &&
+             datalayer_battery->status.CAN_battery_still_alive != 0 && auto_221_soc_allows_entry() &&
              test_221_mode.load(std::memory_order_relaxed) == CAR_DRIVE) {
     // Enabled and allowed to enter, but |current| >= 1 A keeps the dwell from starting.
     label = AUTO_221_LABEL_WAIT_CURRENT;
@@ -3480,9 +3495,9 @@ void TeslaBattery::update_221_auto_mode() {
   }
 
   auto_221_idle_exit_timing = false;
-  // Entry needs real SOC >= 70 %, plus the setting, Drive, done/override and rest current.
+  // Entry needs the SOC gate, plus the setting, Drive, done/override and rest current.
   // real_soc is the BMS SOC (0.01 %). It stays 0 until the first SOC frame, so an unknown SOC cannot enter.
-  const bool soc_ok = datalayer_battery->status.real_soc >= AUTO_221_MIN_SOC;
+  const bool soc_ok = auto_221_soc_allows_entry();
   const bool eligible = setting != 0 && !auto_221_done && !manual_drive_override && soc_ok &&
                         test_221_mode.load(std::memory_order_relaxed) == CAR_DRIVE;
   const bool can_enter = eligible && std::abs(current_dA) < AUTO_221_ENTRY_CURRENT_LIMIT_DA;

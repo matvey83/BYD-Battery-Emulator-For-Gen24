@@ -95,6 +95,7 @@ class TeslaBattery : public UdsCanBattery {
   String get_tesla_last_iso_test_label() const override;
   bool iso_test_has_been_seen() const { return iso_test_seen.load(std::memory_order_acquire); }
   bool iso_test_is_active() const { return iso_test_active.load(std::memory_order_acquire); }
+  bool auto_221_soc_allows_entry() const;
   uint8_t get_tesla_bms_contactor_state() override { return BMS_contactorState; }
 
   BatteryHtmlRenderer& get_status_renderer() override { return renderer; }
