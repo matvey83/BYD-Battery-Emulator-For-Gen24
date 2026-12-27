@@ -463,7 +463,7 @@ class Tesla221AutoFullTest : public ::testing::Test {
 
 TEST_F(Tesla221AutoFullTest, DefaultOffNeverAutoSwitches) {
   EXPECT_EQ(tesla_221_auto_mode, 0);
-  Run(5000, 0, 240);
+  Run(8000, 0, 240);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   EXPECT_EQ(pack_->get_221_commanded_mode(), 0);
   EXPECT_STREQ(pack_->get_221_auto_status_text(), "Idle");
@@ -471,10 +471,10 @@ TEST_F(Tesla221AutoFullTest, DefaultOffNeverAutoSwitches) {
 
 TEST_F(Tesla221AutoFullTest, SwitchesToAccessoryAfter3MinAtRestAndKeepsChargingAllowed) {
   tesla_221_auto_mode = 2;
-  Run(5000, 0, 180);  // t = 0..179 s, 50 % SOC
+  Run(8000, 0, 180);  // t = 0..179 s, 50 % SOC
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   EXPECT_STREQ(pack_->get_221_auto_status_text(), "Waiting for rest");
-  Step(5000, 0);  // t = 180 s
+  Step(8000, 0);  // t = 180 s
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
   EXPECT_EQ(pack_->get_221_commanded_mode(), 2);
   EXPECT_FALSE(pack_->get_221_charge_blocked());
@@ -482,11 +482,19 @@ TEST_F(Tesla221AutoFullTest, SwitchesToAccessoryAfter3MinAtRestAndKeepsChargingA
   EXPECT_STREQ(pack_->get_221_auto_status_text(), "Accessory");
 }
 
-// No SOC or cell-voltage gate: low SOC and low cells enter just like a full pack.
-TEST_F(Tesla221AutoFullTest, EntersAtAnySoc) {
+// Entry needs real SOC >= 70 %. Below that, rest current does not start auto Accessory.
+TEST_F(Tesla221AutoFullTest, EntersOnlyAtOrAbove70PercentRealSoc) {
   tesla_221_auto_mode = 2;
-  cell_max_mV_ = 3300;
-  for (uint16_t soc : {1000, 3000, 5500, 8000, 9890}) {
+  for (uint16_t soc : {0, 1000, 5000, 6990}) {
+    Run(soc, 0, 240, soc);
+    EXPECT_EQ(pack_->get_221_test_mode(), 0) << "SOC " << soc;
+    EXPECT_EQ(pack_->get_221_auto_label(), 0) << "SOC " << soc;
+  }
+  // Scaled SOC above 70 % does not count when real SOC is below 70 %.
+  Run(9000, 0, 240, 6500);
+  EXPECT_EQ(pack_->get_221_test_mode(), 0);
+
+  for (uint16_t soc : {7000, 8000, 9890}) {
     Run(soc, 0, 181, soc);
     EXPECT_EQ(pack_->get_221_test_mode(), 2) << "SOC " << soc;
     Step(soc, 25, soc);  // leave Accessory again
@@ -496,47 +504,47 @@ TEST_F(Tesla221AutoFullTest, EntersAtAnySoc) {
 
 TEST_F(Tesla221AutoFullTest, DwellResetsWhenCurrentReaches1A) {
   tesla_221_auto_mode = 2;
-  Run(5000, 0, 100);
-  Step(5000, 9);   // 0.9 A charge: below 1 A, dwell continues
-  Step(5000, 10);  // 1.0 A charge: resets the 3 min dwell
-  Run(5000, 0, 180);
+  Run(8000, 0, 100);
+  Step(8000, 9);   // 0.9 A charge: below 1 A, dwell continues
+  Step(8000, 10);  // 1.0 A charge: resets the 3 min dwell
+  Run(8000, 0, 180);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
-  Step(5000, 0);  // 180 s after the reset
+  Step(8000, 0);  // 180 s after the reset
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
 }
 
 TEST_F(Tesla221AutoFullTest, EntryNeedsCurrentBelow1A) {
   tesla_221_auto_mode = 2;
-  Run(5000, 10, 200);  // 1.0 A charge
+  Run(8000, 10, 200);  // 1.0 A charge
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
-  Run(5000, -10, 200);  // 1.0 A discharge
+  Run(8000, -10, 200);  // 1.0 A discharge
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
-  Run(5000, 9, 180);  // 0.9 A charge for 0..179 s
+  Run(8000, 9, 180);  // 0.9 A charge for 0..179 s
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
-  Step(5000, 9);  // 180 s
+  Step(8000, 9);  // 180 s
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
 }
 
 // Immediate exit (0 s) on |current| >= 2.0 A symmetric (both discharge and charge); +/-1.9 A stays active.
 TEST_F(Tesla221AutoFullTest, ImmediateExitAt2ASymmetricAndStaysAt1Point9A) {
   EnterAuto();
-  Run(5000, 19, 30);  // +1.9 A charge: stays in Accessory
+  Run(8000, 19, 30);  // +1.9 A charge: stays in Accessory
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
-  Run(5000, -19, 30);  // -1.9 A discharge: stays in Accessory
+  Run(8000, -19, 30);  // -1.9 A discharge: stays in Accessory
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
   EXPECT_EQ(pack_->get_221_commanded_mode(), 2);
 
-  Step(5000, -20);  // -2.0 A discharge exits immediately and does NOT set done
+  Step(8000, -20);  // -2.0 A discharge exits immediately and does NOT set done
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   EXPECT_EQ(pack_->get_221_commanded_mode(), 0);
   EXPECT_STREQ(pack_->get_221_auto_status_text(), "Waiting for rest");
 
-  Run(5000, 0, 180);
+  Run(8000, 0, 180);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
-  Step(5000, 0);
+  Step(8000, 0);
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
 
-  Step(5000, 20);  // +2.0 A charge also exits immediately
+  Step(8000, 20);  // +2.0 A charge also exits immediately
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   EXPECT_EQ(pack_->get_221_commanded_mode(), 0);
 }
@@ -546,28 +554,28 @@ TEST_F(Tesla221AutoFullTest, ImmediateExitAt2ASymmetricAndStaysAt1Point9A) {
 TEST_F(Tesla221AutoFullTest, BalanceStateIdleExitsAfter30MinAndResetsOnOtherStates) {
   EnterAuto();
 
-  Run(5000, 0, 1900);  // unseen balance state never exits
+  Run(8000, 0, 1900);  // unseen balance state never exits
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
 
   for (uint8_t other : {1, 7, 12}) {  // BALANCING, unknown, VSH_TEST
     pack_->handle_incoming_can_frame(AutoFullBalanceState(0));
-    Run(5000, 0, 100);
+    Run(8000, 0, 100);
     EXPECT_EQ(pack_->get_221_test_mode(), 2);
     pack_->handle_incoming_can_frame(AutoFullBalanceState(other));
-    Step(5000, 0);
+    Step(8000, 0);
     EXPECT_EQ(pack_->get_221_test_mode(), 2);
   }
 
   pack_->handle_incoming_can_frame(AutoFullBalanceState(0));  // IDLE
-  Run(5000, 0, 1800);                                         // t = 0..1799 s
+  Run(8000, 0, 1800);                                         // t = 0..1799 s
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
-  Step(5000, 0);  // t = 1800 s
+  Step(8000, 0);  // t = 1800 s
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   EXPECT_EQ(pack_->get_221_commanded_mode(), 0);
   EXPECT_STREQ(pack_->get_221_auto_status_text(), "Done");
 
   // Done prevents re-entry while resting > 3 min.
-  Run(5000, 0, 240);
+  Run(8000, 0, 240);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   EXPECT_STREQ(pack_->get_221_auto_status_text(), "Done");
 }
@@ -578,34 +586,35 @@ TEST_F(Tesla221AutoFullTest, DoneStaysBelow2AAndReArmsOn2AEitherDirection) {
     tesla_221_auto_mode = 2;
     EnterAuto();
     pack_->handle_incoming_can_frame(AutoFullBalanceState(0));
-    Run(5000, 0, 1801);
+    Run(8000, 0, 1801);
     ASSERT_STREQ(pack_->get_221_auto_status_text(), "Done");
 
-    Run(5000, 19, 60);
-    Run(5000, -19, 60);
-    Run(5000, 0, 240);
+    Run(8000, 19, 60);
+    Run(8000, -19, 60);
+    Run(8000, 0, 240);
     EXPECT_EQ(pack_->get_221_test_mode(), 0) << "rearm " << rearm;
     EXPECT_STREQ(pack_->get_221_auto_status_text(), "Done");
 
-    Step(5000, rearm);  // >= 2.0 A clears Done
+    Step(8000, rearm);  // >= 2.0 A clears Done
     EXPECT_STRNE(pack_->get_221_auto_status_text(), "Done") << "rearm " << rearm;
-    Run(5000, rearm, 200);
+    Run(8000, rearm, 200);
     EXPECT_EQ(pack_->get_221_test_mode(), 0);  // still >= 1 A, no entry
-    Run(5000, 0, 180);
+    Run(8000, 0, 180);
     EXPECT_EQ(pack_->get_221_test_mode(), 0);
-    Step(5000, 0);
+    Step(8000, 0);
     EXPECT_EQ(pack_->get_221_test_mode(), 2) << "rearm " << rearm;
 
     // Reset for the next direction: leave Accessory and finish balancing.
-    Step(5000, 25);
+    Step(8000, 25);
     ASSERT_EQ(pack_->get_221_test_mode(), 0);
     ASSERT_TRUE(pack_->set_221_test_mode(0));
-    Step(5000, 25);
+    Step(8000, 25);
   }
 }
 
 // A SOC drop no longer exits Accessory.
 TEST_F(Tesla221AutoFullTest, SocDropDoesNotExitAccessory) {
+  // A drop below 70 % real SOC while auto Accessory is active does not exit it.
   EnterAuto();
   Run(2000, 0, 300, 2000);
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
@@ -615,17 +624,17 @@ TEST_F(Tesla221AutoFullTest, SocDropDoesNotExitAccessory) {
 TEST_F(Tesla221AutoFullTest, ManualDriveIsHeldUntil2ASeen) {
   EnterAuto();
   ASSERT_TRUE(pack_->set_221_test_mode(0));  // user clicks Drive
-  Run(5000, 0, 240);
+  Run(8000, 0, 240);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
-  Run(5000, 19, 30);
-  Run(5000, -19, 30);
-  Run(5000, 0, 240);
+  Run(8000, 19, 30);
+  Run(8000, -19, 30);
+  Run(8000, 0, 240);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);  // < 2 A does not release the hold
 
-  Step(5000, -20);  // >= 2 A discharge releases the hold
-  Run(5000, 0, 180);
+  Step(8000, -20);  // >= 2 A discharge releases the hold
+  Run(8000, 0, 180);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
-  Step(5000, 0);
+  Step(8000, 0);
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
 }
 
@@ -633,13 +642,13 @@ TEST_F(Tesla221AutoFullTest, ManualAccessoryIsNotExitedByIdleOrCurrent) {
   tesla_221_auto_mode = 2;
   ASSERT_TRUE(pack_->set_221_test_mode(2));                   // manual Accessory
   pack_->handle_incoming_can_frame(AutoFullBalanceState(0));  // IDLE
-  Run(5000, 0, 1900);                                         // > 30 min IDLE must not exit manual Accessory
+  Run(8000, 0, 1900);                                         // > 30 min IDLE must not exit manual Accessory
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
-  Run(5000, 60, 10);
+  Run(8000, 60, 10);
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
-  Run(5000, -60, 10);
+  Run(8000, -60, 10);
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
-  Step(5000, 0);
+  Step(8000, 0);
   EXPECT_EQ(pack_->get_221_commanded_mode(), 2);
   EXPECT_EQ(datalayer.battery.status.max_charge_power_W, kChargeW);
 }
@@ -647,27 +656,27 @@ TEST_F(Tesla221AutoFullTest, ManualAccessoryIsNotExitedByIdleOrCurrent) {
 TEST_F(Tesla221AutoFullTest, FaultShutdownAndForcedBalancingGuardAndExit) {
   tesla_221_auto_mode = 2;
   datalayer.system.info.equipment_stop_active = true;
-  Run(5000, 0, 200);
+  Run(8000, 0, 200);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   datalayer.system.info.equipment_stop_active = false;
-  Run(5000, 0, 180);
+  Run(8000, 0, 180);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
-  Step(5000, 0);
+  Step(8000, 0);
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
 
   datalayer.system.status.system_status = FAULT;
-  Step(5000, 0);
+  Step(8000, 0);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   datalayer.system.status.system_status = ACTIVE;
 
   datalayer.battery_settings.user_requests_balancing = true;
-  Run(5000, 0, 200);
+  Run(8000, 0, 200);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   datalayer.battery_settings.user_requests_balancing = false;
-  Run(5000, 0, 181);
+  Run(8000, 0, 181);
   ASSERT_EQ(pack_->get_221_test_mode(), 2);
   datalayer.battery_settings.user_requests_balancing = true;
-  Step(5000, 0);
+  Step(8000, 0);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   datalayer.battery_settings.user_requests_balancing = false;
 }
@@ -677,7 +686,7 @@ TEST_F(Tesla221AutoFullTest, ShutdownKeepsManuallySelectedAccessory) {
   pack_->update_values();
   tesla_221_auto_mode = 2;
   datalayer.system.info.equipment_stop_active = true;
-  Step(5000, 0);
+  Step(8000, 0);
   EXPECT_EQ(pack_->get_221_test_mode(), 2);  // manual selection kept through shutdown
   datalayer.system.info.equipment_stop_active = false;
 }
@@ -685,7 +694,7 @@ TEST_F(Tesla221AutoFullTest, ShutdownKeepsManuallySelectedAccessory) {
 TEST_F(Tesla221AutoFullTest, CanLossClearsStateAndExitsAutoAccessory) {
   EnterAuto();
   pack_->handle_incoming_can_frame(AutoFullBalanceState(0));
-  Run(5000, 0, 60);
+  Run(8000, 0, 60);
 
   // CAN loss: clears BMS_balanceState_seen, done and timers, and drops auto Accessory.
   datalayer.battery.status.CAN_battery_still_alive = 0;
@@ -697,7 +706,7 @@ TEST_F(Tesla221AutoFullTest, CanLossClearsStateAndExitsAutoAccessory) {
 
   // CAN returns: at rest, auto Accessory enters again after 3 min.
   datalayer.battery.status.CAN_battery_still_alive = CAN_STILL_ALIVE;
-  Run(5000, 0, 181);
+  Run(8000, 0, 181);
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
 }
 
@@ -711,13 +720,13 @@ TEST_F(Tesla221AutoFullTest, PerPackIsolation) {
   pack2.setup();
 
   for (int i = 0; i < 181; i++) {
-    datalayer.battery.status.reported_soc = 5000;
-    pack_->handle_incoming_can_frame(AutoFullRealSoc(5000));
+    datalayer.battery.status.reported_soc = 8000;
+    pack_->handle_incoming_can_frame(AutoFullRealSoc(8000));
     pack_->handle_incoming_can_frame(AutoFullCurrent(0));  // pack 1 at rest
     pack_->update_values();
 
-    datalayer.battery2.status.reported_soc = 5000;
-    pack2.handle_incoming_can_frame(AutoFullRealSoc(5000));
+    datalayer.battery2.status.reported_soc = 8000;
+    pack2.handle_incoming_can_frame(AutoFullRealSoc(8000));
     pack2.handle_incoming_can_frame(AutoFullCurrent(30));  // pack 2 charging at 3 A
     pack2.update_values();
 
@@ -734,32 +743,32 @@ TEST_F(Tesla221AutoFullTest, PerPackIsolation) {
 // Label next to the Accessory button.
 TEST_F(Tesla221AutoFullTest, LabelShowsWaitingForCurrentAndCountdown) {
   tesla_221_auto_mode = 2;
-  Run(5000, 10, 3);  // 1.0 A charge
+  Run(8000, 10, 3);  // 1.0 A charge
   EXPECT_EQ(pack_->get_221_auto_label(), 2);
-  Run(5000, -15, 3);  // 1.5 A discharge
+  Run(8000, -15, 3);  // 1.5 A discharge
   EXPECT_EQ(pack_->get_221_auto_label(), 2);
 
-  Step(5000, 0);  // at rest: dwell countdown
+  Step(8000, 0);  // at rest: dwell countdown
   EXPECT_EQ(pack_->get_221_auto_label(), 1);
   EXPECT_EQ(pack_->get_221_auto_countdown_s(), 179);
-  Run(5000, 0, 180);
+  Run(8000, 0, 180);
   ASSERT_EQ(pack_->get_221_test_mode(), 2);  // Accessory: hidden
   EXPECT_EQ(pack_->get_221_auto_label(), 0);
   EXPECT_EQ(pack_->get_221_auto_countdown_s(), 0);
 }
 
 TEST_F(Tesla221AutoFullTest, CountdownZeroWhenSettingOff) {
-  Run(5000, 0, 10);
+  Run(8000, 0, 10);
   EXPECT_EQ(pack_->get_221_auto_countdown_s(), 0);
   EXPECT_EQ(pack_->get_221_auto_label(), 0);
 }
 
 TEST_F(Tesla221AutoFullTest, CountdownDecrementsWhileDwellRuns) {
   tesla_221_auto_mode = 2;
-  Step(5000, 0);                                      // dwell starts at this update
+  Step(8000, 0);                                      // dwell starts at this update
   EXPECT_EQ(pack_->get_221_auto_countdown_s(), 179);  // Step() advanced the clock by 1 s afterwards
 
-  Run(5000, 0, 106);
+  Run(8000, 0, 106);
   EXPECT_EQ(pack_->get_221_auto_countdown_s(), 73);
   time_ms_ += 500;  // between 1 Hz updates: rounds up to whole seconds
   set_millis64(time_ms_);
@@ -768,58 +777,58 @@ TEST_F(Tesla221AutoFullTest, CountdownDecrementsWhileDwellRuns) {
   set_millis64(time_ms_);
   EXPECT_EQ(pack_->get_221_auto_countdown_s(), 72);
 
-  Step(5000, 10);  // 1.0 A charge interrupts the dwell
+  Step(8000, 10);  // 1.0 A charge interrupts the dwell
   EXPECT_EQ(pack_->get_221_auto_countdown_s(), 0);
   EXPECT_EQ(pack_->get_221_auto_label(), 2);
 
-  Step(5000, 0);  // dwell restarts
+  Step(8000, 0);  // dwell restarts
   EXPECT_EQ(pack_->get_221_auto_countdown_s(), 179);
-  Run(5000, 0, 179);
+  Run(8000, 0, 179);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   EXPECT_EQ(pack_->get_221_auto_countdown_s(), 1);
-  Step(5000, 0);  // 180 s after the restart: Accessory enters
+  Step(8000, 0);  // 180 s after the restart: Accessory enters
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
   EXPECT_EQ(pack_->get_221_auto_countdown_s(), 0);
 }
 
 TEST_F(Tesla221AutoFullTest, LabelHiddenWhenDisabledDoneOverriddenOrShutdown) {
-  Run(5000, 15, 3);  // setting off
+  Run(8000, 15, 3);  // setting off
   EXPECT_EQ(pack_->get_221_auto_label(), 0);
 
   tesla_221_auto_mode = 2;
-  Step(5000, 15);
+  Step(8000, 15);
   ASSERT_EQ(pack_->get_221_auto_label(), 2);
   datalayer.system.status.system_status = FAULT;  // shutdown
-  Step(5000, 15);
+  Step(8000, 15);
   EXPECT_EQ(pack_->get_221_auto_label(), 0);
   datalayer.system.status.system_status = ACTIVE;
   datalayer.battery_settings.user_requests_balancing = true;  // forced balancing
-  Step(5000, 15);
+  Step(8000, 15);
   EXPECT_EQ(pack_->get_221_auto_label(), 0);
   datalayer.battery_settings.user_requests_balancing = false;
-  Step(5000, 15);
+  Step(8000, 15);
   EXPECT_EQ(pack_->get_221_auto_label(), 2);
 
   ASSERT_TRUE(pack_->set_221_test_mode(2));  // manual Accessory
-  Step(5000, 15);
+  Step(8000, 15);
   EXPECT_EQ(pack_->get_221_auto_label(), 0);
 }
 
 TEST_F(Tesla221AutoFullTest, LabelHiddenAfterManualDriveAndWhenDone) {
   EnterAuto();
   ASSERT_TRUE(pack_->set_221_test_mode(0));  // user clicks Drive: manual override
-  Step(5000, 15);
+  Step(8000, 15);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
   EXPECT_EQ(pack_->get_221_auto_label(), 0);
 
-  Step(5000, 25);  // re-arm
+  Step(8000, 25);  // re-arm
   EnterAuto();
   pack_->handle_incoming_can_frame(AutoFullBalanceState(0));
-  Run(5000, 0, 1801);
+  Run(8000, 0, 1801);
   ASSERT_STREQ(pack_->get_221_auto_status_text(), "Done");
-  Step(5000, 15);
+  Step(8000, 15);
   EXPECT_EQ(pack_->get_221_auto_label(), 0);
-  Step(5000, 0);
+  Step(8000, 0);
   EXPECT_EQ(pack_->get_221_auto_label(), 0);
 }
 
@@ -831,17 +840,17 @@ TEST_F(Tesla221AutoFullTest, AdvancedHtmlRendersAutoAccessoryStatusPerPack) {
     return std::string(html.c_str()).find(needle) != std::string::npos;
   };
   tesla_221_auto_mode = 2;
-  Step(5000, 15);
+  Step(8000, 15);
   EXPECT_TRUE(has_text("Auto Accessory: Waiting for rest"));
 
-  Run(5000, 0, 10);
+  Run(8000, 0, 10);
   EXPECT_TRUE(has_text("Auto Accessory: Waiting for rest"));
 
-  Run(5000, 0, 171);
+  Run(8000, 0, 171);
   EXPECT_TRUE(has_text("Auto Accessory: Accessory"));
 
   pack_->handle_incoming_can_frame(AutoFullBalanceState(0));
-  Run(5000, 0, 1801);
+  Run(8000, 0, 1801);
   EXPECT_TRUE(has_text("Auto Accessory: Done"));
 }
 
@@ -851,7 +860,7 @@ TEST_F(Tesla221AutoFullTest, ModelSXIsNotAffected) {
   sx.setup();
   tesla_221_auto_mode = 2;
   for (int i = 0; i < 200; i++) {
-    datalayer.battery.status.reported_soc = 5000;
+    datalayer.battery.status.reported_soc = 8000;
     sx.update_values();
     time_ms_ += 1000;
     set_millis64(time_ms_);
@@ -863,9 +872,9 @@ TEST_F(Tesla221AutoFullTest, DwellSurvivesMillisWraparound) {
   time_ms_ = 0xFFFFFFFFull - 90000;  // the 180 s dwell crosses the 32-bit millis wraparound
   set_millis64(time_ms_);
   tesla_221_auto_mode = 2;
-  Run(5000, 0, 180);
+  Run(8000, 0, 180);
   EXPECT_EQ(pack_->get_221_test_mode(), 0);
-  Step(5000, 0);
+  Step(8000, 0);
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
 }
 
@@ -967,7 +976,7 @@ TEST_F(Tesla221ManualModeBootTest, BootAccessoryWithAutoFullOffStaysAccessory) {
   tesla_221_auto_mode = 0;
   Reboot();
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
-  Run(5000, 0, 30);
+  Run(8000, 0, 30);
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
   Run(10000, 0, 30);  // full and idle, but automation is off
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
@@ -981,7 +990,7 @@ TEST_F(Tesla221ManualModeBootTest, BootAccessoryWithAutoFullAccessoryStaysAccess
   tesla_221_auto_mode = 2;
   Reboot();
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
-  Run(5000, 0, 30);
+  Run(8000, 0, 30);
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
   Run(10000, 0, 60);  // full and idle: stays Accessory (manual, not auto-active)
   EXPECT_EQ(pack_->get_221_test_mode(), 2);
