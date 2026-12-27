@@ -2538,7 +2538,7 @@ static String oled_views_css() {
         </select>
 
         <div style='grid-column: 1 / -1; margin: 0 0 6px; color: darkgrey; font-size: 0.9em; line-height: 1.4;'>
-            At any SOC, enters ACCESSORY after 3 min at |current| &lt; 1 A. Returns to DRIVE immediately at
+            At real SOC &gt;= 70%, enters ACCESSORY after 3 min at |current| &lt; 1 A. Returns to DRIVE immediately at
             |current| &gt;= 2 A (charge or discharge), or after 30 min of idle balancing. After the idle exit or a
             manual DRIVE, it enters again only once |current| &gt;= 2 A has been seen.
         </div>
