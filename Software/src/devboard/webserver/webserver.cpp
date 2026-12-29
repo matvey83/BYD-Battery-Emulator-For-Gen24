@@ -134,8 +134,15 @@ static bool web_login_cookie_valid(AsyncWebServerRequest* request) {
       p++;
     }
     const size_t len = strcspn(p, ";");
-    if (len == expected.size() && strncmp(p, expected.c_str(), len) == 0) {
-      return true;
+    if (len == expected.size()) {
+      // Check every byte without an early exit to avoid leaking the token through timing.
+      uint8_t diff = 0;
+      for (size_t i = 0; i < len; i++) {
+        diff |= (uint8_t)p[i] ^ (uint8_t)expected[i];
+      }
+      if (diff == 0) {
+        return true;
+      }
     }
     p += len;
   }
