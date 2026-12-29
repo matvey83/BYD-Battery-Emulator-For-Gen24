@@ -7,7 +7,7 @@
 #include "../Software/src/devboard/webserver/cellmonitor_json.h"
 
 // The cell monitor's rest timer (rest_timer.h): per-pack rest / not at rest timing from the pack's
-// own current, the label it produces, and the page data tag that follows the label.
+// current, the label it produces, and the page data tag that follows the label.
 
 namespace {
 
@@ -394,4 +394,73 @@ TEST(RestTimer, ResetsWhenBmsDataBecomesStale) {
   EXPECT_EQ(label(packs[2]), "At rest: < 1 min (since boot)");
   run_seconds(timers[2], packs[2], now, 60);
   EXPECT_EQ(label(packs[2]), "At rest: 1 min (since boot)");
+}
+
+TEST(RestTimer, UsesShuntCurrentForSinglePackAndPackCurrentOtherwise) {
+#ifndef SMALL_FLASH_DEVICE
+  const auto saved_battery = datalayer.battery;
+  const auto saved_battery2 = datalayer.battery2;
+  const auto saved_battery3 = datalayer.battery3;
+  const auto saved_shunt = datalayer.shunt;
+  const auto saved_count = datalayer.system.info.configured_batteries;
+  datalayer.system.info.configured_batteries = 1;
+  datalayer.shunt.replaces_battery_current = true;
+  datalayer.shunt.available = true;
+  datalayer.shunt.measured_amperage_mA = 300;
+
+  RestTimer timer;
+  uint32_t now = 1000;
+  start(timer, datalayer.battery, -50, now);  // Shunt says resting, BMS does not
+  EXPECT_EQ(label(datalayer.battery), "At rest: < 1 min (since boot)");
+
+  datalayer.shunt.measured_amperage_mA = 1500;
+  run_seconds(timer, datalayer.battery, now, 60);
+  EXPECT_EQ(label(datalayer.battery), "At rest: 1 min (since boot)");
+
+  datalayer.battery.status.current_dA = 0;
+  datalayer.shunt.measured_amperage_mA = -2000;
+  run_seconds(timer, datalayer.battery, now, 1);
+  EXPECT_EQ(label(datalayer.battery), "Not at rest: < 1 min since last rest");
+
+  // Unavailable shunt: fall back to the battery's own current.
+  datalayer.shunt.available = false;
+  run_seconds(timer, datalayer.battery, now, 1);
+  EXPECT_EQ(label(datalayer.battery), "At rest: < 1 min");
+
+  datalayer.shunt.available = true;
+  datalayer.shunt.replaces_battery_current = false;
+  run_seconds(timer, datalayer.battery, now, 60);
+  EXPECT_EQ(label(datalayer.battery), "At rest: 1 min");
+
+  // With several packs the shunt measures their sum, so each pack uses its own current.
+  datalayer.shunt.replaces_battery_current = true;
+  datalayer.system.info.configured_batteries = 3;
+  RestTimer timers[3];
+  start(timers[0], datalayer.battery, 0, now);
+  start(timers[1], datalayer.battery2, 0, now);
+  start(timers[2], datalayer.battery3, 40, now);
+  datalayer.shunt.measured_amperage_mA = 4000;
+  now += 60 * SECOND;
+  rest_timer_update(timers[0], datalayer.battery, now);
+  rest_timer_update(timers[1], datalayer.battery2, now);
+  rest_timer_update(timers[2], datalayer.battery3, now);
+  EXPECT_EQ(label(datalayer.battery), "At rest: 1 min (since boot)");
+  EXPECT_EQ(label(datalayer.battery2), "At rest: 1 min (since boot)");
+  EXPECT_EQ(label(datalayer.battery3), "Not at rest (since boot)");
+
+  datalayer.shunt.measured_amperage_mA = 0;
+  now += SECOND;
+  rest_timer_update(timers[2], datalayer.battery3, now);
+  EXPECT_EQ(label(datalayer.battery3), "Not at rest (since boot)");
+  datalayer.battery3.status.current_dA = 0;
+  now += SECOND;
+  rest_timer_update(timers[2], datalayer.battery3, now);
+  EXPECT_EQ(label(datalayer.battery3), "At rest: < 1 min");
+
+  datalayer.battery = saved_battery;
+  datalayer.battery2 = saved_battery2;
+  datalayer.battery3 = saved_battery3;
+  datalayer.shunt = saved_shunt;
+  datalayer.system.info.configured_batteries = saved_count;
+#endif
 }

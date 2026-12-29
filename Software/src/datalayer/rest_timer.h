@@ -3,18 +3,21 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include "battery_aggregate.h"
 #include "datalayer.h"
 
 /* How long each pack has been at rest or not, for the label on the cell monitor page.
 
-   A pack enters rest when its own current drops under 1 A either way (|current_dA| < 10) and leaves
+   A pack enters rest when its current drops under 1 A either way (|current_dA| < 10) and leaves
    rest only at 2 A or more (|current_dA| >= 20). Hysteresis is needed even when no charge or
    discharge is commanded because an idle pack with contactors closed still sees occasional brief
    1 s dips up to about -1.0 A (for example from inverter/HV-bus standby transients, PCS/LV load
    changes, or current-sense noise; the exact source is not confirmed), which would otherwise reset
    the timer. This holds whatever put the pack there: 0x221 mode changes play no part. Each
    pack (datalayer.battery, .battery2, .battery3) keeps its own timer, updated once a second from
-   the shared 1 s loop right after the drivers' update_values().
+   the shared 1 s loop right after the drivers' update_values(). pack_current_dA() selects the same
+   current used elsewhere: the shunt for a single pack 1 while it replaces the battery current,
+   otherwise each pack's own current.
 
    Nothing counts until the BMS has been seen: CAN_battery_still_alive starts at CAN_STILL_ALIVE - 1
    and only reaches CAN_STILL_ALIVE once a driver refreshes it, the same test the safety code uses to
@@ -97,7 +100,7 @@ inline void rest_timer_update(RestTimer& timer, DATALAYER_BATTERY_TYPE& pack, ui
       return;
     }
     timer.seen = true;
-    timer.at_rest = rest_timer_current_is_rest(pack.status.current_dA);
+    timer.at_rest = rest_timer_current_is_rest(pack_current_dA(pack.status));
     timer.was_active = !timer.at_rest;
     timer.was_resting = timer.at_rest;
     timer.elapsed_s = 0;
@@ -107,7 +110,7 @@ inline void rest_timer_update(RestTimer& timer, DATALAYER_BATTERY_TYPE& pack, ui
     const uint64_t total_ms = (uint64_t)timer.remainder_ms + delta_ms;  // A gap near 49.7 days plus the remainder
     timer.elapsed_s += (uint32_t)(total_ms / 1000u);
     timer.remainder_ms = (uint16_t)(total_ms % 1000u);
-    const bool at_rest = rest_timer_current_is_rest(pack.status.current_dA, timer.at_rest);
+    const bool at_rest = rest_timer_current_is_rest(pack_current_dA(pack.status), timer.at_rest);
     if (at_rest != timer.at_rest) {
       timer.at_rest = at_rest;
       timer.was_active = timer.was_active || !at_rest;
