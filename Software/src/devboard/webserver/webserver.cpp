@@ -63,7 +63,6 @@ bool webserver_auth = false;
 
 // Create AsyncWebServer object on port 80
 AsyncWebServer server(80);
-AsyncAuthenticationMiddleware web_auth_middleware;
 
 // Measure OTA progress
 static MyTimer ota_progress_timer = MyTimer(1000);
@@ -112,6 +111,54 @@ static bool webserver_request_is_local(AsyncWebServerRequest* request) {
                             ipv4_host_order(WiFi.softAPIP()));
 }
 
+// Mobile browsers may drop Basic Auth when backgrounded. This random token gives them a
+// persistent login cookie until logout or the next reboot.
+static char web_login_token[33] = "";
+
+static void web_login_token_generate() {
+  uint32_t r[4];
+  esp_fill_random(r, sizeof(r));
+  snprintf(web_login_token, sizeof(web_login_token), "%08lx%08lx%08lx%08lx", (unsigned long)r[0], (unsigned long)r[1],
+           (unsigned long)r[2], (unsigned long)r[3]);
+}
+
+static bool web_login_cookie_valid(AsyncWebServerRequest* request) {
+  const AsyncWebHeader* header = request->getHeader("Cookie");
+  if (header == nullptr || web_login_token[0] == '\0') {
+    return false;
+  }
+  const std::string expected = std::string("be_login=") + web_login_token;
+  const char* p = header->value().c_str();
+  while (*p) {
+    while (*p == ' ' || *p == ';') {
+      p++;
+    }
+    const size_t len = strcspn(p, ";");
+    if (len == expected.size() && strncmp(p, expected.c_str(), len) == 0) {
+      return true;
+    }
+    p += len;
+  }
+  return false;
+}
+
+static AsyncMiddlewareFunction web_auth_middleware([](AsyncWebServerRequest* request, ArMiddlewareNext next) {
+  const bool basic = request->authenticate(http_username.c_str(), http_password.c_str());
+  const bool cookie = web_login_cookie_valid(request);
+  if (!basic && !cookie) {
+    return request->requestAuthentication(AsyncAuthType::AUTH_BASIC, WEB_AUTH_REALM);
+  }
+  next();
+  // The response is transmitted after the middleware chain returns.
+  if (basic && !cookie) {
+    AsyncWebServerResponse* response = request->getResponse();
+    if (response != nullptr && response->code() != 401) {
+      response->addHeader(
+          "Set-Cookie", String("be_login=") + web_login_token + "; Path=/; Max-Age=2592000; HttpOnly; SameSite=Strict");
+    }
+  }
+});
+
 // Body/upload callbacks run while the request is still being parsed, i.e. BEFORE
 // the middleware chain and before the onRequest handler. Anything that acts on
 // body data must therefore check credentials itself. Headers are already parsed
@@ -124,7 +171,7 @@ bool webserver_request_authorized(AsyncWebServerRequest* request) {
   if (!webserver_auth_is_ready()) {
     return webserver_request_is_local(request);
   }
-  return request->authenticate(http_username.c_str(), http_password.c_str());
+  return request->authenticate(http_username.c_str(), http_password.c_str()) || web_login_cookie_valid(request);
 }
 
 // At most one line a minute, so a scanner hammering a forwarded port cannot flood the log.
@@ -353,7 +400,7 @@ static bool edit_soc_window_end(const String& text, bool max_end, bool apply) {
 void def_route_with_auth(const char* uri, AsyncWebServer& serv, WebRequestMethodComposite method,
                          std::function<void(AsyncWebServerRequest*)> handler) {
   serv.on(uri, method, [handler](AsyncWebServerRequest* request) {
-    if (webserver_auth_is_ready() && !request->authenticate(http_username.c_str(), http_password.c_str())) {
+    if (webserver_auth_is_ready() && !webserver_request_authorized(request)) {
       return request->requestAuthentication(AsyncAuthType::AUTH_BASIC, WEB_AUTH_REALM);
     }
     handler(request);
@@ -365,10 +412,7 @@ void init_webserver() {
   if (lan_only) {
     server.addMiddleware(&local_network_only);
   } else {
-    web_auth_middleware.setUsername(http_username.c_str());
-    web_auth_middleware.setPassword(http_password.c_str());
-    web_auth_middleware.setRealm(WEB_AUTH_REALM);
-    web_auth_middleware.setAuthType(AsyncAuthType::AUTH_BASIC);
+    web_login_token_generate();
     server.addMiddleware(&web_auth_middleware);
   }
 
@@ -379,6 +423,12 @@ void init_webserver() {
     response->addHeader("WWW-Authenticate", String("Basic realm=\"") + WEB_AUTH_REALM + "\"");
     response->addHeader("Cache-Control", "no-store");
     response->addHeader("Connection", "close");
+    if (webserver_auth_is_ready()) {
+      response->addHeader("Set-Cookie", "be_login=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict");
+      if (webserver_request_authorized(request)) {
+        web_login_token_generate();
+      }
+    }
     request->send(response);
   });
   logout_route.skipServerMiddlewares();
@@ -1221,7 +1271,7 @@ void init_webserver() {
     server.on(
         route.c_str(), HTTP_PUT,
         [cmd](AsyncWebServerRequest* request) {
-          if (webserver_auth_is_ready() && !request->authenticate(http_username.c_str(), http_password.c_str())) {
+          if (webserver_auth_is_ready() && !webserver_request_authorized(request)) {
             return request->requestAuthentication(AsyncAuthType::AUTH_BASIC, WEB_AUTH_REALM);
           }
         },
@@ -1457,7 +1507,7 @@ void init_webserver() {
   server.on(
       "/hardware/upload", HTTP_POST,
       [](AsyncWebServerRequest* request) {
-        if (webserver_auth_is_ready() && !request->authenticate(http_username.c_str(), http_password.c_str())) {
+        if (webserver_auth_is_ready() && !webserver_request_authorized(request)) {
           return request->requestAuthentication(AsyncAuthType::AUTH_BASIC, WEB_AUTH_REALM);
         }
         if (!board_upload.accepted) {
@@ -1485,7 +1535,7 @@ void init_webserver() {
         graceful_restart();
       },
       [](AsyncWebServerRequest* request, const String& filename, size_t index, uint8_t* data, size_t len, bool final) {
-        if (webserver_auth_is_ready() && !request->authenticate(http_username.c_str(), http_password.c_str())) {
+        if (webserver_auth_is_ready() && !webserver_request_authorized(request)) {
           return;
         }
         if (index == 0) {

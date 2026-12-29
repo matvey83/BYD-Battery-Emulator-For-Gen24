@@ -250,7 +250,7 @@ void register_dump_can_route(AsyncWebServer& server) {
   }
 
   server.on("/dump_can", HTTP_GET, [](AsyncWebServerRequest* request) {
-    if (webserver_auth_is_ready() && !request->authenticate(http_username.c_str(), http_password.c_str())) {
+    if (webserver_auth_is_ready() && !webserver_request_authorized(request)) {
       return request->requestAuthentication(AsyncAuthType::AUTH_BASIC, WEB_AUTH_REALM);
     }
 
