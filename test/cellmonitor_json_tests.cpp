@@ -42,14 +42,18 @@ TEST(CellMonitorJson, ListsTheVoltagesAndTheBalancingCellsByNumber) {
   pack.status.balancing_status = BALANCING_STATUS_ACTIVE;
 
   EXPECT_EQ(json_of(pack),
-            "{\"d\":[3301,3302,3299,3300],\"b\":[1,3],\"n\":4,\"l\":3299,\"h\":3302,\"a\":1,\"p\":0" + tag_field(pack));
+            "{\"d\":[3301,3302,3299,3300],\"b\":[1,3],\"n\":4,\"l\":3299,\"h\":3302,\"a\":1,\"p\":0,\"rt\":\"Waiting "
+            "for current\"" +
+                tag_field(pack));
 }
 
 TEST(CellMonitorJson, NoBalancingCellsGiveAnEmptyList) {
   const DATALAYER_BATTERY_TYPE pack = four_cell_pack();
 
   EXPECT_EQ(json_of(pack),
-            "{\"d\":[3301,3302,3299,3300],\"b\":[],\"n\":4,\"l\":3299,\"h\":3302,\"a\":0,\"p\":0" + tag_field(pack));
+            "{\"d\":[3301,3302,3299,3300],\"b\":[],\"n\":4,\"l\":3299,\"h\":3302,\"a\":0,\"p\":0,\"rt\":\"Waiting for "
+            "current\"" +
+                tag_field(pack));
 }
 
 TEST(CellMonitorJson, CellNotReadYetIsNeverListedAsBalancing) {
@@ -59,7 +63,9 @@ TEST(CellMonitorJson, CellNotReadYetIsNeverListedAsBalancing) {
   pack.status.balancing_status = BALANCING_STATUS_BLOCKED;
 
   EXPECT_EQ(json_of(pack),
-            "{\"d\":[3301,3302,0,3300],\"b\":[],\"n\":4,\"l\":3299,\"h\":3302,\"a\":0,\"p\":1" + tag_field(pack));
+            "{\"d\":[3301,3302,0,3300],\"b\":[],\"n\":4,\"l\":3299,\"h\":3302,\"a\":0,\"p\":1,\"rt\":\"Waiting for "
+            "current\"" +
+                tag_field(pack));
 }
 
 TEST(CellMonitorJson, UnknownCountShowsCellsUpToTheLastOneRead) {
@@ -69,7 +75,9 @@ TEST(CellMonitorJson, UnknownCountShowsCellsUpToTheLastOneRead) {
   pack.status.cell_min_voltage_mV = 0;
   pack.status.cell_max_voltage_mV = 0;
 
-  EXPECT_EQ(json_of(pack), "{\"d\":[3500,0,3510],\"b\":[],\"n\":0,\"l\":0,\"h\":0,\"a\":0,\"p\":0" + tag_field(pack));
+  EXPECT_EQ(json_of(pack),
+            "{\"d\":[3500,0,3510],\"b\":[],\"n\":0,\"l\":0,\"h\":0,\"a\":0,\"p\":0,\"rt\":\"Waiting for current\"" +
+                tag_field(pack));
 }
 
 TEST(CellMonitorJson, NothingReadGivesNoCells) {
@@ -77,7 +85,8 @@ TEST(CellMonitorJson, NothingReadGivesNoCells) {
   pack.status.cell_min_voltage_mV = 0;
   pack.status.cell_max_voltage_mV = 0;
 
-  EXPECT_EQ(json_of(pack), "{\"d\":[],\"b\":[],\"n\":0,\"l\":0,\"h\":0,\"a\":0,\"p\":0" + tag_field(pack));
+  EXPECT_EQ(json_of(pack), "{\"d\":[],\"b\":[],\"n\":0,\"l\":0,\"h\":0,\"a\":0,\"p\":0,\"rt\":\"Waiting for current\"" +
+                               tag_field(pack));
 }
 
 TEST(CellMonitorJson, ModuleGroupingIsAddedWhenKnown) {
@@ -85,7 +94,8 @@ TEST(CellMonitorJson, ModuleGroupingIsAddedWhenKnown) {
   pack.info.module_grouping = ModuleGrouping::from_equal(2, 2, 4);
 
   EXPECT_EQ(json_of(pack),
-            "{\"d\":[3301,3302,3299,3300],\"b\":[],\"n\":4,\"l\":3299,\"h\":3302,\"a\":0,\"p\":0,"
+            "{\"d\":[3301,3302,3299,3300],\"b\":[],\"n\":4,\"l\":3299,\"h\":3302,\"a\":0,\"p\":0,\"rt\":\"Waiting for "
+            "current\","
             "\"m\":[2,2]" +
                 tag_field(pack));
 }

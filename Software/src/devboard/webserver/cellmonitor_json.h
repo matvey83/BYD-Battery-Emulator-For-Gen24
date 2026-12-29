@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include "../../datalayer/datalayer.h"
+#include "../../datalayer/rest_timer.h"
 
 /* The cell monitor page's data, kept apart from the page so the host tests can check it.
 
@@ -46,6 +47,7 @@ inline uint32_t cellmonitor_data_tag(const DATALAYER_BATTERY_TYPE& pack) {
   mix(pack.status.cell_min_voltage_mV);
   mix(pack.status.cell_max_voltage_mV);
   mix(pack.status.balancing_status);
+  mix(pack.status.rest_timer_view);  // Changes only with the rest label's state or displayed minute
   mix(pack.info.module_grouping.module_count);
   for (uint8_t i = 0; i < pack.info.module_grouping.module_count; i++) {
     mix(pack.info.module_grouping.bricks_in_module[i]);
@@ -90,6 +92,10 @@ void cellmonitor_append_json(Out& out, const DATALAYER_BATTERY_TYPE& pack) {
   out += number;
   out += (pack.status.balancing_status == BALANCING_STATUS_ACTIVE) ? ",\"a\":1" : ",\"a\":0";
   out += (pack.status.balancing_status == BALANCING_STATUS_BLOCKED) ? ",\"p\":1" : ",\"p\":0";
+  // rt = the rest timer label, see rest_timer.h.
+  out += ",\"rt\":\"";
+  rest_timer_append_label(out, pack.status.rest_timer_view);
+  out += "\"";
   if (pack.info.module_grouping.known()) {
     out += ",\"m\":";
     pack.info.module_grouping.append_json(out);
