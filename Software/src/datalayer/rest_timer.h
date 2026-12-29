@@ -19,7 +19,9 @@
    Nothing counts until the BMS has been seen: CAN_battery_still_alive starts at CAN_STILL_ALIVE - 1
    and only reaches CAN_STILL_ALIVE once a driver refreshes it, the same test the safety code uses to
    latch battery_detected. Before that, current_dA is still its default 0, which would look like rest.
-   The latch stays set if the BMS later goes quiet, and the timer then follows the last current. */
+   If the BMS later goes quiet (CAN_battery_still_alive reaches 0), the timer resets and shows
+   "Waiting for current", so stale cell data cannot look settled. When the BMS returns, a new timer
+   starts from its first reading; the unobserved time is not counted. */
 
 enum RestTimerState : uint8_t {
   REST_TIMER_WAITING = 0,            // "Waiting for current"
@@ -84,6 +86,11 @@ inline RestTimerState rest_timer_state(const RestTimer& timer) {
 
 // Advances one pack's timer. now_ms is millis(); the unsigned difference stays right across its wrap.
 inline void rest_timer_update(RestTimer& timer, DATALAYER_BATTERY_TYPE& pack, uint32_t now_ms) {
+  if (timer.seen && pack.status.CAN_battery_still_alive == 0) {
+    timer = RestTimer{};
+    pack.status.rest_timer_view = rest_timer_pack_view(REST_TIMER_WAITING, 0);
+    return;
+  }
   if (!timer.seen) {
     if (pack.status.CAN_battery_still_alive < CAN_STILL_ALIVE) {
       pack.status.rest_timer_view = rest_timer_pack_view(REST_TIMER_WAITING, 0);

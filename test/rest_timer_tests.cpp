@@ -343,3 +343,55 @@ TEST(RestTimer, JsonCarriesTheLabel) {
   EXPECT_NE(json.find(",\"rt\":\"At rest: 1 h 5 min (since boot)\""), std::string::npos) << json;
   EXPECT_NE(json.find(",\"v\":" + std::to_string(cellmonitor_data_tag(pack)) + "}"), std::string::npos) << json;
 }
+
+TEST(RestTimer, ResetsWhenBmsDataBecomesStale) {
+  RestTimer timers[3];
+  DATALAYER_BATTERY_TYPE packs[3] = {unseen_pack(), unseen_pack(), unseen_pack()};
+  uint32_t now = 1000;
+  const uint32_t waiting_tag = cellmonitor_data_tag(packs[0]);
+  start(timers[0], packs[0], 30, now);
+  start(timers[1], packs[1], 0, now);
+  start(timers[2], packs[2], 30, now);
+  packs[0].status.current_dA = 0;
+
+  // Existing timeout: a countdown that has not reached zero still counts as alive.
+  for (int counter = CAN_STILL_ALIVE - 1; counter >= 1; counter--) {
+    now += SECOND;
+    for (int i = 0; i < 3; i++) {
+      packs[i].status.CAN_battery_still_alive = (uint8_t)counter;
+      rest_timer_update(timers[i], packs[i], now);
+    }
+  }
+  EXPECT_EQ(label(packs[0]), "At rest: < 1 min");
+  EXPECT_EQ(label(packs[1]), "At rest: < 1 min (since boot)");
+  run_seconds(timers[1], packs[1], now, 1);
+  EXPECT_EQ(label(packs[1]), "At rest: 1 min (since boot)");
+
+  packs[0].status.CAN_battery_still_alive = 0;
+  packs[2].status.CAN_battery_still_alive = 0;
+  bms_seen(packs[1]);
+  for (int s = 0; s < 10 * 60; s++) {
+    now += SECOND;
+    for (int i = 0; i < 3; i++) {
+      rest_timer_update(timers[i], packs[i], now);
+    }
+    ASSERT_EQ(packs[0].status.rest_timer_view, 0u);
+    ASSERT_EQ(packs[2].status.rest_timer_view, 0u);
+  }
+  EXPECT_EQ(label(packs[0]), "Waiting for current");
+  EXPECT_EQ(cellmonitor_data_tag(packs[0]), waiting_tag);
+  EXPECT_EQ(label(packs[1]), "At rest: 11 min (since boot)");
+
+  // After the gap, the first reading uses the entry threshold, not the previous hysteresis.
+  bms_seen(packs[0]);
+  packs[0].status.current_dA = 15;
+  now += SECOND;
+  rest_timer_update(timers[0], packs[0], now);
+  EXPECT_EQ(label(packs[0]), "Not at rest (since boot)");
+  bms_seen(packs[2]);
+  packs[2].status.current_dA = 0;
+  rest_timer_update(timers[2], packs[2], now);
+  EXPECT_EQ(label(packs[2]), "At rest: < 1 min (since boot)");
+  run_seconds(timers[2], packs[2], now, 60);
+  EXPECT_EQ(label(packs[2]), "At rest: 1 min (since boot)");
+}
