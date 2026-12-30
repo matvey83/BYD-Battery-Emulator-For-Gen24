@@ -19,19 +19,22 @@ inline bool tesla_cac_plausible(uint32_t min_x10, uint32_t avg_x10, uint32_t max
   return min_x10 >= 200 && min_x10 <= avg_x10 && avg_x10 <= max_x10 && max_x10 <= 4000;
 }
 
-// Voltage to publish as status.voltage_dV.
-// Contactors closed: hv_bus_dV (0x132, the DC link).
-// Contactors open: the brick sum (sum(mV) / 100, truncated) if every expected brick is non-zero,
-// else hv_bus_dV.
-inline uint16_t tesla_reported_voltage_dV(bool contactors_open, uint16_t hv_bus_dV, const uint16_t* cell_mV,
+// 0x212 BMS_contactorState
+constexpr uint8_t TESLA_CONTACTOR_OPEN = 1;
+constexpr uint8_t TESLA_CONTACTOR_CLOSING = 3;
+
+// Report the brick sum while open or precharging, once every brick has been read.
+inline uint16_t tesla_reported_voltage_dV(uint8_t contactor_state, uint16_t dc_link_dV, const uint16_t* cell_mV,
                                           uint16_t cell_count) {
-  if (!contactors_open || cell_count == 0) {
-    return hv_bus_dV;
+  const bool open_or_precharging =
+      contactor_state == TESLA_CONTACTOR_OPEN || contactor_state == TESLA_CONTACTOR_CLOSING;
+  if (!open_or_precharging || cell_count == 0) {
+    return dc_link_dV;
   }
   uint32_t sum_mV = 0;
   for (uint16_t i = 0; i < cell_count; i++) {
     if (cell_mV[i] == 0) {
-      return hv_bus_dV;
+      return dc_link_dV;
     }
     sum_mV += cell_mV[i];
   }
@@ -154,9 +157,6 @@ class TeslaBattery : public CanBattery {
 
   static constexpr const char* NameSX = "Tesla Model S/X";
   static constexpr const char* Name3Y = "Tesla Model 3/Y";
-
-  // 0x212 BMS_contactorState OPEN (CLOSED is 4).
-  static constexpr uint8_t ContactorOpen = 1;
 
  private:
   TeslaHtmlRenderer renderer;

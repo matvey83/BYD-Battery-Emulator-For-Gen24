@@ -1,5 +1,4 @@
 #include <gtest/gtest.h>
-#include <algorithm>
 #include <array>
 
 #include "../../Software/src/battery/BATTERIES.h"
@@ -256,9 +255,8 @@ class TeslaBatteryTest : public ::testing::Test {
     user_selected_tesla_GTW_packEnergy = saved_pack_energy_;
     datalayer.battery_settings.user_requests_balancing = saved_balancing_;
     contactor_control_enabled = saved_contactor_control_;
-    // The open-contactor test writes cells into the shared datalayer
     datalayer.battery.info.number_of_cells = 0;
-    std::fill_n(datalayer.battery.status.cell_voltages_mV, MAX_AMOUNT_CELLS, 0);
+    memset(datalayer.battery.status.cell_voltages_mV, 0, sizeof(datalayer.battery.status.cell_voltages_mV));
     reset_all_events();
   }
 
@@ -1549,40 +1547,51 @@ TEST_F(TeslaBatteryTest, NominalFullEnergyIsHeldDuringABurstAndUnknownAfter30Sec
   }
 }
 
-// ---- Open contactors: brick sum instead of the DC link ----
-
-TEST(TeslaReportedVoltage, OnlyOpenContactorsWithAllBricksUseTheirSum) {
-  const uint16_t cells[2] = {4051, 4050};  // 8101 mV truncates to 81 dV
-  const uint16_t incomplete[2] = {4051, 0};
-  EXPECT_EQ(tesla_reported_voltage_dV(false, 85, cells, 2), 85);
-  EXPECT_EQ(tesla_reported_voltage_dV(true, 85, cells, 2), 81);
-  EXPECT_EQ(tesla_reported_voltage_dV(true, 85, incomplete, 2), 85);
-  EXPECT_EQ(tesla_reported_voltage_dV(true, 85, cells, 0), 85);
-}
-
-// The helper fed by the real frames. Open, the 50 dV link is inside the fuse window, so one brick
-// at 0 must fall back to it and bring the fuse event back.
-TEST_F(TeslaBatteryTest, OpenContactorsReportTheStackVoltage) {
-  reset_all_events();
-  pack_->handle_incoming_can_frame(HvBus(38850, 0));
-  pack_->handle_incoming_can_frame(BmsStatus(4));  // CLOSED
-  pack_->update_values();
-  EXPECT_EQ(datalayer.battery.status.voltage_dV, 3885);
-
+// Only OPEN (1) and CLOSING (3, precharge) publish the brick sum.
+TEST_F(TeslaBatteryTest, ContactorStateSelectsReportedAndFuseVoltage) {
   for (int i = 0; i < 96; i++) {
     datalayer.battery.status.cell_voltages_mV[i] = 4051;
   }
   datalayer.battery.info.number_of_cells = 96;
-  pack_->handle_incoming_can_frame(HvBus(500, 0));  // 5.0 V, 50 dV, inside the fuse window
-  pack_->handle_incoming_can_frame(BmsStatus(TeslaBattery::ContactorOpen));
-  pack_->update_values();
-  EXPECT_EQ(datalayer.battery.status.voltage_dV, 3888);  // 96 * 4051 mV
-  EXPECT_EQ(EventState(EVENT_BATTERY_FUSE), EVENT_STATE_INACTIVE);
+  pack_->handle_incoming_can_frame(HvBus(500, 0));  // 5.0 V, inside the fuse window
 
-  datalayer.battery.status.cell_voltages_mV[95] = 0;
-  pack_->update_values();
-  EXPECT_EQ(datalayer.battery.status.voltage_dV, 50);
-  EXPECT_EQ(EventState(EVENT_BATTERY_FUSE), EVENT_STATE_ACTIVE);
+  struct {
+    uint8_t state;
+    uint16_t voltage_dV;
+    uint8_t fuse_state;
+  } cases[] = {
+      {0, 50, EVENT_STATE_ACTIVE},      // SNA
+      {1, 3888, EVENT_STATE_INACTIVE},  // OPEN: 96 * 4051 mV, truncated to deci-volts
+      {2, 50, EVENT_STATE_ACTIVE},      // OPENING
+      {3, 3888, EVENT_STATE_ACTIVE},    // CLOSING (precharge)
+      {4, 50, EVENT_STATE_ACTIVE},      // CLOSED
+      {5, 50, EVENT_STATE_ACTIVE},      // WELDED
+      {6, 50, EVENT_STATE_ACTIVE},      // BLOCKED
+  };
+  for (const auto& c : cases) {
+    reset_all_events();
+    pack_->handle_incoming_can_frame(BmsStatus(c.state));
+    pack_->update_values();
+    EXPECT_EQ(datalayer.battery.status.voltage_dV, c.voltage_dV) << "state " << int(c.state);
+    EXPECT_EQ(EventState(EVENT_BATTERY_FUSE), c.fuse_state) << "state " << int(c.state);
+  }
+}
+
+TEST_F(TeslaBatteryTest, MissingBrickVoltagesFallBackToDcLink) {
+  for (uint8_t state : {TESLA_CONTACTOR_OPEN, TESLA_CONTACTOR_CLOSING}) {
+    pack_->handle_incoming_can_frame(HvBus(500, 0));
+    pack_->handle_incoming_can_frame(BmsStatus(state));
+    datalayer.battery.info.number_of_cells = 0;
+    pack_->update_values();
+    EXPECT_EQ(datalayer.battery.status.voltage_dV, 50);
+
+    datalayer.battery.info.number_of_cells = 2;
+    datalayer.battery.status.cell_voltages_mV[0] = 4051;
+    datalayer.battery.status.cell_voltages_mV[1] = 0;
+    pack_->update_values();
+    EXPECT_EQ(datalayer.battery.status.voltage_dV, 50);
+    EXPECT_EQ(EventState(EVENT_BATTERY_FUSE), EVENT_STATE_ACTIVE);
+  }
 }
 
 // String tables are indexed by raw CAN values; past the end must read "UNKNOWN", not off the table.
