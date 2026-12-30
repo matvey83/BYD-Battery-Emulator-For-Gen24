@@ -634,6 +634,11 @@ static void print_cell_bars() {
     write_cell_bars("no cell data", nullptr);
     return;
   }
+  if (cell_bar_blink_off(millis())) {
+    hide_balancing_cell_bars(
+        hold.mv, hold.count, [](uint16_t cell) { return datalayer.battery.status.cell_balancing_status.get(cell); },
+        layout);
+  }
   write_cell_bars(header, &layout);
 }
 
