@@ -533,3 +533,48 @@ TEST(HealthFormatTests, HoldSurvivesMillisWrap) {
   shown = health_hold_step(hold, gone, at_limit + 1);
   EXPECT_FALSE(shown.capacity);
 }
+
+TEST(CellBarTests, OnlyBalancingBarsAreHiddenOnTheBlinkOffPhase) {
+  uint16_t mv[96];
+  for (int i = 0; i < 96; i++) {
+    mv[i] = 4000;
+  }
+  mv[40] = 0;  // Not read yet
+  const uint8_t sizes[] = {23, 25, 25, 23};
+  const auto grouping = ModuleGrouping::from_sizes(sizes, 4, 96);
+  CellBarLayout layout;
+  ASSERT_TRUE(layout_cell_bars(grouping, mv, 96, layout));
+  CellBarLayout before = layout;
+
+  // Cells 5 and 30 balance, cell 40 is flagged but not read, cell 23 is the gap after module 1.
+  const auto balancing = [](uint16_t cell) {
+    return cell == 5 || cell == 30 || cell == 40;
+  };
+  hide_balancing_cell_bars(mv, 96, balancing, layout);
+
+  int hidden = 0;
+  for (int x = 0; x < 128; x++) {
+    if (layout.column[x] != before.column[x]) {
+      hidden++;
+      EXPECT_EQ(layout.column[x], 0);
+      EXPECT_TRUE(layout.cell_at[x] == 5 || layout.cell_at[x] == 30) << x;
+    }
+  }
+  EXPECT_EQ(hidden, 2);
+  EXPECT_EQ(layout.column[14 + 23], 0);  // The module gap is unchanged
+  EXPECT_EQ(layout.bracket_count, before.bracket_count);
+  EXPECT_EQ(layout.bar_base_y, before.bar_base_y);
+
+  // No balancing data: nothing is hidden.
+  CellBarLayout none = before;
+  hide_balancing_cell_bars(mv, 96, [](uint16_t) { return false; }, none);
+  EXPECT_EQ(memcmp(none.column, before.column, sizeof(none.column)), 0);
+}
+
+TEST(CellBarTests, BlinkPhaseAlternatesEverySecond) {
+  EXPECT_FALSE(cell_bar_blink_off(0));
+  EXPECT_FALSE(cell_bar_blink_off(999));
+  EXPECT_TRUE(cell_bar_blink_off(1000));
+  EXPECT_TRUE(cell_bar_blink_off(1999));
+  EXPECT_FALSE(cell_bar_blink_off(2000));
+}
