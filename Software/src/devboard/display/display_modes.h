@@ -391,6 +391,7 @@ static constexpr uint8_t CELL_BAR_LINE_Y = 63;
 static constexpr uint8_t CELL_BAR_TICK_Y = CELL_BAR_LINE_Y - 1;
 static constexpr uint8_t CELL_BAR_DOT_PX = 1;
 static constexpr uint16_t CELL_BAR_MAX_CELLS = 128;
+static constexpr uint8_t CELL_BAR_NO_CELL = 0xFF;
 
 struct CellScale {
   bool have = false;
@@ -458,11 +459,14 @@ struct CellBarLayout {
   bool brackets;
   uint8_t bracket_count;
   CellBarSpan bracket[ModuleGrouping::MAX_MODULES];
+  // Cell drawn in each screen column, CELL_BAR_NO_CELL for side padding and module gaps.
+  uint8_t cell_at[128];
 };
 
 // False when there is no valid cell to scale against.
 inline bool layout_cell_bars(const ModuleGrouping& grouping, const uint16_t* mv, uint16_t count, CellBarLayout& out) {
   memset(&out, 0, sizeof(out));
+  memset(out.cell_at, CELL_BAR_NO_CELL, sizeof(out.cell_at));
   out.bar_max_px = CELL_BAR_PX;
   out.bar_base_y = CELL_BAR_LINE_Y;
   if (mv == nullptr || count == 0) {
@@ -502,6 +506,7 @@ inline bool layout_cell_bars(const ModuleGrouping& grouping, const uint16_t* mv,
       span_x0 = (uint8_t)x;
     }
     out.column[x] = mv[i] == 0 ? CELL_BAR_DOT_PX : cell_bar_height(mv[i], scale, out.bar_max_px);
+    out.cell_at[x] = (uint8_t)i;
     x++;
     taken++;
   }
@@ -532,6 +537,25 @@ inline uint16_t cell_count_to_show(const uint16_t* mv, uint16_t reported, uint16
     n--;
   }
   return n;
+}
+
+// Balancing bars blink: shown for one second, hidden for the next. The Cell bars page redraws at 1 Hz,
+// so each redraw is the other phase.
+inline bool cell_bar_blink_off(uint32_t now_ms) {
+  return ((now_ms / 1000u) & 1u) != 0;
+}
+
+// Blanks the bar of every cell that is balancing, so only those bars blink. Gaps, brackets and the
+// other bars stay. A cell not read yet (0 mV) is left as its dot. balancing(cell) tells which cells
+// are balancing; with no balancing data it is false for every cell and nothing blinks.
+template <typename Balancing>
+inline void hide_balancing_cell_bars(const uint16_t* mv, uint16_t count, Balancing balancing, CellBarLayout& layout) {
+  for (uint16_t x = 0; x < 128; x++) {
+    const uint8_t cell = layout.cell_at[x];
+    if (cell != CELL_BAR_NO_CELL && cell < count && mv[cell] != 0 && balancing(cell)) {
+      layout.column[x] = 0;
+    }
+  }
 }
 
 struct CellHold {

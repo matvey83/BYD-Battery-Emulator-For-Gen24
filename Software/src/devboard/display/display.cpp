@@ -747,6 +747,11 @@ static void print_cell_bars(uint8_t index) {
     write_cell_bars("no cell data", nullptr);
     return;
   }
+  if (cell_bar_blink_off(millis())) {
+    hide_balancing_cell_bars(
+        hold[index].mv, hold[index].count,
+        [&pack](uint16_t cell) { return pack.status.cell_balancing_status.get(cell); }, layout);
+  }
   write_cell_bars(nullptr, &layout);
 }
 
